@@ -1,0 +1,1408 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Orbit - Persoonlijke Assistent</title>
+<style>
+  :root {
+    --bg: #0f0f1a;
+    --surface: #1a1a2e;
+    --surface2: #242442;
+    --accent: #6c63ff;
+    --accent2: #ff6584;
+    --accent3: #43e97b;
+    --text: #e8e8f0;
+    --text2: #9a9ab0;
+    --text3: #6a6a80;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.3);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+  }
+
+  .app {
+    width: 100%;
+    max-width: 480px;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--bg);
+  }
+
+  /* Header */
+  .header {
+    padding: 16px 20px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    flex-shrink: 0;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .orbit-logo {
+    width: 40px; height: 40px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: 700;
+    box-shadow: 0 0 20px rgba(108,99,255,0.3);
+    animation: pulse-glow 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse-glow {
+    0%, 100% { box-shadow: 0 0 20px rgba(108,99,255,0.3); }
+    50% { box-shadow: 0 0 30px rgba(108,99,255,0.5); }
+  }
+
+  .header-title h1 {
+    font-size: 20px; font-weight: 700;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+
+  .header-title span {
+    font-size: 11px; color: var(--accent3);
+    display: flex; align-items: center; gap: 4px;
+  }
+
+  .header-title span::before {
+    content: ''; width: 6px; height: 6px;
+    background: var(--accent3); border-radius: 50%;
+    animation: blink 2s ease-in-out infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+  }
+
+  .header-actions {
+    display: flex; gap: 8px;
+  }
+
+  .header-btn {
+    width: 36px; height: 36px;
+    background: var(--surface);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 50%;
+    color: var(--text2);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 16px;
+    transition: all 0.2s;
+  }
+
+  .header-btn:hover { background: var(--surface2); color: var(--text); }
+
+  /* Navigation tabs */
+  .nav-tabs {
+    display: flex;
+    padding: 8px 16px;
+    gap: 6px;
+    flex-shrink: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-tabs::-webkit-scrollbar { display: none; }
+
+  .nav-tab {
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+    border: 1px solid transparent;
+    background: var(--surface);
+    color: var(--text2);
+  }
+
+  .nav-tab:hover { background: var(--surface2); color: var(--text); }
+  .nav-tab.active {
+    background: var(--accent);
+    color: white;
+    box-shadow: 0 2px 12px rgba(108,99,255,0.3);
+  }
+
+  /* Panels */
+  .panel {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel.active { display: flex; }
+
+  /* Chat panel */
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    scroll-behavior: smooth;
+  }
+
+  .chat-messages::-webkit-scrollbar { width: 4px; }
+  .chat-messages::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 2px; }
+
+  .message {
+    max-width: 85%;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    font-size: 14px;
+    line-height: 1.5;
+    animation: msg-in 0.3s ease-out;
+  }
+
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .message.bot {
+    align-self: flex-start;
+    background: var(--surface);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-bottom-left-radius: 4px;
+  }
+
+  .message.user {
+    align-self: flex-end;
+    background: linear-gradient(135deg, var(--accent), #5a52d5);
+    border-bottom-right-radius: 4px;
+  }
+
+  .message .label {
+    font-size: 11px;
+    color: var(--text3);
+    margin-bottom: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .message.user .label { color: rgba(255,255,255,0.6); }
+
+  .typing-indicator {
+    align-self: flex-start;
+    padding: 12px 16px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border-bottom-left-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.06);
+    display: none;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .typing-indicator.show { display: flex; }
+
+  .typing-dot {
+    width: 7px; height: 7px;
+    background: var(--text3);
+    border-radius: 50%;
+    animation: typing 1.4s ease-in-out infinite;
+  }
+
+  .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes typing {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-6px); opacity: 1; }
+  }
+
+  /* Suggestion chips */
+  .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .suggestion-chip {
+    padding: 8px 14px;
+    background: rgba(108,99,255,0.15);
+    border: 1px solid rgba(108,99,255,0.3);
+    border-radius: 20px;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .suggestion-chip:hover {
+    background: rgba(108,99,255,0.25);
+    transform: scale(1.03);
+  }
+
+  /* Task cards in chat */
+  .task-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .task-card {
+    padding: 12px 14px;
+    background: var(--surface2);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all 0.2s;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .task-card:hover {
+    border-color: var(--accent);
+    transform: translateX(4px);
+  }
+
+  .task-card .task-icon {
+    font-size: 20px;
+    margin-bottom: 4px;
+  }
+
+  .task-card .task-name {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+
+  .task-card .task-meta {
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  .task-card .task-reason {
+    font-size: 12px;
+    color: var(--accent);
+    margin-top: 4px;
+    font-style: italic;
+  }
+
+  /* Checklist in chat */
+  .checklist {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--surface2);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 14px;
+  }
+
+  .check-item:hover { background: rgba(108,99,255,0.1); }
+
+  .check-item .checkbox {
+    width: 20px; height: 20px;
+    border: 2px solid var(--text3);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .check-item.checked .checkbox {
+    background: var(--accent3);
+    border-color: var(--accent3);
+  }
+
+  .check-item.checked .checkbox::after {
+    content: '\2713';
+    color: var(--bg);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .check-item.checked span {
+    text-decoration: line-through;
+    color: var(--text3);
+  }
+
+  /* Chat input */
+  .chat-input-area {
+    padding: 12px 16px 24px;
+    border-top: 1px solid rgba(255,255,255,0.06);
+    flex-shrink: 0;
+  }
+
+  .chat-input-wrapper {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    background: var(--surface);
+    border-radius: 24px;
+    padding: 6px 6px 6px 16px;
+    border: 1px solid rgba(255,255,255,0.08);
+    transition: border-color 0.2s;
+  }
+
+  .chat-input-wrapper:focus-within {
+    border-color: var(--accent);
+  }
+
+  .chat-input {
+    flex: 1;
+    background: none;
+    border: none;
+    color: var(--text);
+    font-size: 14px;
+    padding: 8px 0;
+    resize: none;
+    max-height: 100px;
+    font-family: inherit;
+    outline: none;
+  }
+
+  .chat-input::placeholder { color: var(--text3); }
+
+  .send-btn {
+    width: 38px; height: 38px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 50%;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .send-btn:hover { transform: scale(1.05); box-shadow: 0 2px 12px rgba(108,99,255,0.4); }
+
+  /* Quick actions bar */
+  .quick-actions {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .quick-actions::-webkit-scrollbar { display: none; }
+
+  .quick-action {
+    padding: 6px 12px;
+    background: var(--surface);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    font-size: 12px;
+    color: var(--text2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+
+  .quick-action:hover { background: var(--surface2); color: var(--text); }
+
+  /* Habits panel */
+  .habits-container {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+  }
+
+  .habits-container::-webkit-scrollbar { width: 4px; }
+  .habits-container::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 2px; }
+
+  .section-title {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text3);
+    margin-bottom: 12px;
+    margin-top: 8px;
+  }
+
+  .habit-card {
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid rgba(255,255,255,0.06);
+    margin-bottom: 10px;
+    transition: all 0.2s;
+  }
+
+  .habit-card:hover { border-color: rgba(255,255,255,0.12); }
+
+  .habit-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .habit-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .habit-icon {
+    width: 36px; height: 36px;
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+
+  .habit-name { font-size: 15px; font-weight: 600; }
+  .habit-streak { font-size: 12px; color: var(--accent3); }
+
+  .habit-days {
+    display: flex;
+    gap: 6px;
+  }
+
+  .habit-day {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--surface2);
+    color: var(--text3);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .habit-day.done {
+    background: rgba(67,233,123,0.2);
+    color: var(--accent3);
+  }
+
+  .habit-day.today {
+    border: 2px solid var(--accent);
+    color: var(--text);
+  }
+
+  .habit-day:hover { transform: scale(1.1); }
+
+  .habit-progress {
+    margin-top: 10px;
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .habit-progress-bar {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.5s ease-out;
+  }
+
+  /* Timer panel */
+  .timer-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    gap: 24px;
+  }
+
+  .timer-display {
+    width: 220px; height: 220px;
+    border-radius: 50%;
+    border: 4px solid var(--surface2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .timer-display svg {
+    position: absolute;
+    top: -4px; left: -4px;
+    width: 228px; height: 228px;
+    transform: rotate(-90deg);
+  }
+
+  .timer-display svg circle {
+    fill: none;
+    stroke-width: 4;
+    stroke-linecap: round;
+  }
+
+  .timer-circle-bg { stroke: var(--surface2); }
+
+  .timer-circle-progress {
+    stroke: url(#timer-gradient);
+    stroke-dasharray: 691;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 1s linear;
+  }
+
+  .timer-time {
+    font-size: 48px;
+    font-weight: 200;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 2px;
+  }
+
+  .timer-label {
+    font-size: 13px;
+    color: var(--text2);
+    margin-top: 4px;
+  }
+
+  .timer-controls {
+    display: flex;
+    gap: 12px;
+  }
+
+  .timer-btn {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    border: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .timer-btn:hover { transform: scale(1.08); }
+
+  .timer-btn.primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: white;
+    box-shadow: 0 4px 16px rgba(108,99,255,0.3);
+  }
+
+  .timer-btn.secondary {
+    background: var(--surface);
+    color: var(--text2);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .timer-presets {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .timer-preset {
+    padding: 10px 18px;
+    background: var(--surface);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    color: var(--text2);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .timer-preset:hover { border-color: var(--accent); color: var(--text); }
+  .timer-preset.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+  .timer-context {
+    text-align: center;
+    padding: 12px 20px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid rgba(255,255,255,0.06);
+    font-size: 13px;
+    color: var(--text2);
+    max-width: 280px;
+  }
+
+  /* Insights panel */
+  .insights-container {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .insights-container::-webkit-scrollbar { width: 4px; }
+  .insights-container::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 2px; }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .stat-card {
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .stat-value {
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+
+  .stat-label {
+    font-size: 12px;
+    color: var(--text2);
+  }
+
+  .insight-card {
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .insight-card .insight-icon {
+    font-size: 24px;
+    margin-bottom: 8px;
+  }
+
+  .insight-card h3 {
+    font-size: 15px;
+    margin-bottom: 6px;
+  }
+
+  .insight-card p {
+    font-size: 13px;
+    color: var(--text2);
+    line-height: 1.5;
+  }
+
+  .energy-bar {
+    display: flex;
+    gap: 3px;
+    margin-top: 8px;
+  }
+
+  .energy-segment {
+    flex: 1;
+    height: 24px;
+    border-radius: 4px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: rgba(255,255,255,0.6);
+  }
+
+  /* Welcome screen overlay */
+  .welcome-overlay {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    transition: opacity 0.5s, visibility 0.5s;
+    padding: 32px;
+    text-align: center;
+  }
+
+  .welcome-overlay.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .welcome-logo {
+    width: 80px; height: 80px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 36px; font-weight: 700;
+    margin-bottom: 24px;
+    box-shadow: 0 0 40px rgba(108,99,255,0.4);
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  .welcome-overlay h2 {
+    font-size: 28px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .welcome-overlay p {
+    color: var(--text2);
+    font-size: 15px;
+    line-height: 1.6;
+    margin-bottom: 32px;
+    max-width: 300px;
+  }
+
+  .welcome-btn {
+    padding: 14px 40px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 28px;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 4px 20px rgba(108,99,255,0.3);
+  }
+
+  .welcome-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 6px 24px rgba(108,99,255,0.4);
+  }
+
+  .energy-select {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+    margin-bottom: 24px;
+  }
+
+  .energy-option {
+    padding: 10px 18px;
+    background: var(--surface);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.2s;
+    font-size: 14px;
+  }
+
+  .energy-option:hover { border-color: var(--accent); }
+  .energy-option.selected {
+    border-color: var(--accent);
+    background: rgba(108,99,255,0.15);
+    color: var(--accent);
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Welcome overlay -->
+  <div class="welcome-overlay" id="welcome">
+    <div class="welcome-logo">O</div>
+    <h2>Welkom bij Orbit</h2>
+    <p>Je persoonlijke assistent die je helpt taken te organiseren en betere gewoontes op te bouwen.</p>
+    <p style="font-size:13px; color:var(--text3); margin-bottom: 12px;">Hoe voel je je vandaag?</p>
+    <div class="energy-select" id="energySelect">
+      <div class="energy-option" data-energy="low" onclick="selectEnergy(this)">Moe</div>
+      <div class="energy-option" data-energy="medium" onclick="selectEnergy(this)" >Oké</div>
+      <div class="energy-option" data-energy="high" onclick="selectEnergy(this)">Vol energie</div>
+    </div>
+    <button class="welcome-btn" onclick="startApp()">Start Orbit</button>
+  </div>
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-left">
+      <div class="orbit-logo">O</div>
+      <div class="header-title">
+        <h1>Orbit</h1>
+        <span>Online</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="header-btn" title="Profiel" onclick="toggleProfile()">&#9881;</button>
+    </div>
+  </div>
+
+  <!-- Navigation -->
+  <div class="nav-tabs">
+    <div class="nav-tab active" onclick="switchTab('chat', this)">Chat</div>
+    <div class="nav-tab" onclick="switchTab('habits', this)">Gewoontes</div>
+    <div class="nav-tab" onclick="switchTab('timer', this)">Timer</div>
+    <div class="nav-tab" onclick="switchTab('insights', this)">Inzichten</div>
+  </div>
+
+  <!-- Chat Panel -->
+  <div class="panel active" id="panel-chat">
+    <div class="chat-messages" id="chatMessages"></div>
+    <div class="typing-indicator" id="typingIndicator">
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+    </div>
+    <div class="chat-input-area">
+      <div class="quick-actions">
+        <div class="quick-action" onclick="sendQuick('Ik heb 1 uur vrij')">1 uur vrij</div>
+        <div class="quick-action" onclick="sendQuick('Ik heb 3 uur vrij')">3 uur vrij</div>
+        <div class="quick-action" onclick="sendQuick('Geen zin vandaag')">Geen zin</div>
+        <div class="quick-action" onclick="sendQuick('Help me met planning')">Planning</div>
+        <div class="quick-action" onclick="sendQuick('Ik wil sporten')">Sporten</div>
+      </div>
+      <div class="chat-input-wrapper">
+        <textarea class="chat-input" id="chatInput" placeholder="Vertel me wat je bezig houdt..." rows="1" onkeydown="handleKey(event)"></textarea>
+        <button class="send-btn" onclick="sendMessage()">&#10148;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Habits Panel -->
+  <div class="panel" id="panel-habits">
+    <div class="habits-container">
+      <div class="section-title">Actieve Gewoontes</div>
+      <div id="habitsList"></div>
+      <div class="section-title" style="margin-top:20px">Suggesties van Orbit</div>
+      <div class="habit-card" style="border-left: 3px solid var(--accent);">
+        <div class="habit-header">
+          <div class="habit-info">
+            <div class="habit-icon" style="background:rgba(108,99,255,0.15)">&#128161;</div>
+            <div>
+              <div class="habit-name">Ochtend stretchen</div>
+              <div style="font-size:12px; color:var(--text2);">5 minuten na het opstaan</div>
+            </div>
+          </div>
+        </div>
+        <p style="font-size:13px; color:var(--text2); line-height:1.5; margin-top:8px;">
+          Je geeft aan vaak stijf te zijn. 5 minuten stretchen kan je energie flink verbeteren.
+        </p>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <div class="suggestion-chip" onclick="addHabit('stretch')">Proberen</div>
+          <div class="suggestion-chip" style="background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.1); color:var(--text3);">Later</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Timer Panel -->
+  <div class="panel" id="panel-timer">
+    <div class="timer-container">
+      <div class="timer-presets">
+        <div class="timer-preset active" onclick="setTimer(5, this)">5 min</div>
+        <div class="timer-preset" onclick="setTimer(15, this)">15 min</div>
+        <div class="timer-preset" onclick="setTimer(25, this)">25 min</div>
+        <div class="timer-preset" onclick="setTimer(45, this)">45 min</div>
+        <div class="timer-preset" onclick="setTimer(60, this)">60 min</div>
+      </div>
+      <div class="timer-display">
+        <svg viewBox="0 0 228 228">
+          <defs>
+            <linearGradient id="timer-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--accent)"/>
+              <stop offset="100%" stop-color="var(--accent2)"/>
+            </linearGradient>
+          </defs>
+          <circle class="timer-circle-bg" cx="114" cy="114" r="110"/>
+          <circle class="timer-circle-progress" id="timerProgress" cx="114" cy="114" r="110"/>
+        </svg>
+        <div class="timer-time" id="timerDisplay">05:00</div>
+        <div class="timer-label" id="timerLabel">Ontspannen</div>
+      </div>
+      <div class="timer-controls">
+        <button class="timer-btn secondary" onclick="resetTimer()">&#8634;</button>
+        <button class="timer-btn primary" id="timerPlayBtn" onclick="toggleTimer()">&#9654;</button>
+      </div>
+      <div class="timer-context" id="timerContext">
+        Neem even pauze. Orbit laat je weten wanneer het tijd is voor je volgende activiteit.
+      </div>
+    </div>
+  </div>
+
+  <!-- Insights Panel -->
+  <div class="panel" id="panel-insights">
+    <div class="insights-container">
+      <div class="section-title">Vandaag</div>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-value" style="color:var(--accent3)">5</div>
+          <div class="stat-label">Taken voltooid</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color:var(--accent)">3</div>
+          <div class="stat-label">Gewoontes gedaan</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color:var(--accent2)">2.5u</div>
+          <div class="stat-label">Productieve tijd</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color:#ffd93d">7.5u</div>
+          <div class="stat-label">Slaap vannacht</div>
+        </div>
+      </div>
+
+      <div class="section-title" style="margin-top:20px;">Energieniveau vandaag</div>
+      <div class="insight-card">
+        <div class="energy-bar">
+          <div class="energy-segment" style="background:rgba(67,233,123,0.15); color:var(--accent3)">6u</div>
+          <div class="energy-segment" style="background:rgba(67,233,123,0.25); color:var(--accent3)">8u</div>
+          <div class="energy-segment" style="background:rgba(67,233,123,0.4); color:var(--accent3)">10u</div>
+          <div class="energy-segment" style="background:rgba(67,233,123,0.5); color:white">12u</div>
+          <div class="energy-segment" style="background:rgba(255,101,132,0.3); color:var(--accent2)">14u</div>
+          <div class="energy-segment" style="background:rgba(108,99,255,0.3); color:var(--accent)">16u</div>
+          <div class="energy-segment" style="background:rgba(108,99,255,0.2); color:var(--accent)">18u</div>
+          <div class="energy-segment" style="background:rgba(255,255,255,0.05); color:var(--text3)">20u</div>
+        </div>
+        <p style="font-size:12px; color:var(--text2); margin-top:8px;">Je piekenergie is rond 10:00-12:00. Plan je moeilijkste taken dan.</p>
+      </div>
+
+      <div class="section-title" style="margin-top:20px;">Orbit Inzichten</div>
+      <div class="insight-card">
+        <div class="insight-icon">&#127793;</div>
+        <h3>Gewoonte groei</h3>
+        <p>Je hebt deze week 3 van 4 sportdagen volgehouden. Dat is je beste score in 3 weken!</p>
+      </div>
+      <div class="insight-card">
+        <div class="insight-icon">&#9200;</div>
+        <h3>Timing patroon</h3>
+        <p>Je voltooit taken 40% vaker als je ze 's ochtends plant. Overweeg een ochtend-routine.</p>
+      </div>
+      <div class="insight-card">
+        <div class="insight-icon">&#128164;</div>
+        <h3>Slaap impact</h3>
+        <p>Na 7+ uur slaap voltooi je gemiddeld 2 extra taken. Probeer voor 23:00 naar bed te gaan.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// State
+let userEnergy = 'medium';
+let timerSeconds = 300;
+let timerTotal = 300;
+let timerRunning = false;
+let timerInterval = null;
+const dayNames = ['Zo','Ma','Di','Wo','Do','Vr','Za'];
+const today = new Date().getDay();
+
+// Habits data
+const habits = [
+  { name: 'Sporten', icon: '\u{1F3CB}', color: '#6c63ff', streak: 12, weekly: [true,true,false,true,false,false,false], goal: 4 },
+  { name: 'Lezen', icon: '\u{1F4DA}', color: '#ff6584', streak: 5, weekly: [true,true,true,true,true,false,false], goal: 5 },
+  { name: 'Meditatie', icon: '\u{1F9D8}', color: '#43e97b', streak: 3, weekly: [false,true,false,true,false,false,false], goal: 3 },
+  { name: 'Water drinken', icon: '\u{1F4A7}', color: '#00b4d8', streak: 8, weekly: [true,true,true,true,true,false,false], goal: 7 },
+];
+
+// Bot responses
+const botResponses = {
+  'default': () => {
+    const responses = [
+      'Goed dat je dat deelt! Hoe kan ik je hierbij helpen?',
+      'Ik begrijp het. Zullen we samen een plan maken?',
+      'Laten we kijken wat we hier mee kunnen doen.',
+      'Ik denk even met je mee. Heb je specifieke voorkeuren?',
+    ];
+    return { text: responses[Math.floor(Math.random() * responses.length)] };
+  },
+
+  'greeting': () => ({
+    text: `Hoi! Fijn dat je er bent. ${getTimeGreeting()} Hoe gaat het met je vandaag?`,
+    suggestions: ['Goed!', 'Beetje moe', 'Vol energie', 'Druk gehad']
+  }),
+
+  'time_free': (hours) => {
+    const tasks = getTasksForTime(hours);
+    return {
+      text: `${hours} uur vrij, mooi! Op basis van je energieniveau en wat er open staat, zijn dit mijn suggesties:`,
+      tasks: tasks
+    };
+  },
+
+  'no_motivation': () => ({
+    text: 'Helemaal oké, we hoeven niet productief te zijn. Soms is rust ook belangrijk. Hier zijn wat lichte opties:',
+    tasks: [
+      { icon: '\u{1F3B5}', name: 'Muziek luisteren', time: 'Vrij', reason: 'Ontspanning zonder druk' },
+      { icon: '\u{1F4FA}', name: 'Serie kijken', time: '45 min', reason: 'Soms heb je dat nodig' },
+      { icon: '\u{1F6B6}', name: 'Korte wandeling', time: '15 min', reason: 'Frisse lucht werkt vaak verrassend goed' },
+      { icon: '\u{1F9D8}', name: 'Stretchen', time: '10 min', reason: 'Licht maar goed voor je' },
+    ]
+  }),
+
+  'exercise': () => ({
+    text: 'Super dat je wilt sporten! Je laatste workout was 2 dagen geleden. Hier is een checklist:',
+    checklist: [
+      'Sportkleren pakken',
+      'Handdoek inpakken',
+      'Waterfles vullen',
+      'Oortjes opladen checken',
+      'Pre-workout snack (banaan)',
+    ],
+    followUp: 'Wil je dat ik een timer zet voor vertrek over 30 minuten?'
+  }),
+
+  'planning': () => ({
+    text: 'Laten we je dag plannen! Ik zie dat deze dingen nog open staan:',
+    tasks: [
+      { icon: '\u{1F4E7}', name: 'E-mails beantwoorden', time: '30 min', reason: '5 onbeantwoorde mails' },
+      { icon: '\u{1F6D2}', name: 'Boodschappen doen', time: '45 min', reason: 'Koelkast bijna leeg' },
+      { icon: '\u{1F4B0}', name: 'Administratie', time: '1 uur', reason: 'Factuur moet deze week' },
+      { icon: '\u{1F9F9}', name: 'Opruimen', time: '30 min', reason: 'Geeft rust voor de week' },
+    ],
+    followUp: 'Welke wil je als eerste aanpakken?'
+  }),
+
+  'good': () => ({
+    text: 'Fijn om te horen! Met een goed gevoel kun je veel bereiken. Wil je iets productiefs doen, of geniet je liever van je goede humeur?',
+    suggestions: ['Iets productiefs', 'Even chillen', 'Sport!']
+  }),
+
+  'tired': () => ({
+    text: 'Dat snap ik. Op die momenten is het belangrijk om niet teveel van jezelf te vragen. Wat zou je helpen denk je?',
+    suggestions: ['Korte powernap', 'Wandeling', 'Even niks doen', 'Lichte taak']
+  }),
+};
+
+function getTimeGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Goedemorgen!';
+  if (h < 18) return 'Goedemiddag!';
+  return 'Goedenavond!';
+}
+
+function getTasksForTime(hours) {
+  const h = parseFloat(hours);
+  if (h <= 1) return [
+    { icon: '\u{1F4E7}', name: 'E-mails beantwoorden', time: '30 min', reason: 'Snel af te handelen' },
+    { icon: '\u{1F9F9}', name: 'Kamer opruimen', time: '30 min', reason: 'Geeft rust in je hoofd' },
+    { icon: '\u{1F4D6}', name: 'Lezen', time: '45 min', reason: 'Je leesstreak staat op 5 dagen' },
+  ];
+  if (h <= 3) return [
+    { icon: '\u{1F3CB}', name: 'Naar de gym', time: '1.5 uur', reason: 'Je hebt 2 dagen niet gesport' },
+    { icon: '\u{1F4CB}', name: 'Administratie', time: '2 uur', reason: 'Stapelt zich anders op' },
+    { icon: '\u{1F9F9}', name: 'Grote schoonmaak', time: '1.5 uur', reason: 'Weekend is ideaal hiervoor' },
+    { icon: '\u{1F373}', name: 'Meal preppen', time: '2 uur', reason: 'Bespaart doordeweeks tijd' },
+  ];
+  return [
+    { icon: '\u{1F3CB}', name: 'Sporten + recovery', time: '2 uur', reason: 'Volledige workout mogelijk' },
+    { icon: '\u{1F4BB}', name: 'Side project werken', time: '3 uur', reason: 'Deep focus sessie' },
+    { icon: '\u{1F3E0}', name: 'Huis op orde brengen', time: '3 uur', reason: 'Alles in één keer aanpakken' },
+    { icon: '\u{1F4DA}', name: 'Cursus volgen', time: '2 uur', reason: 'Investeer in jezelf' },
+    { icon: '\u{1F91D}', name: 'Sociaal: vriend(in) zien', time: 'Flexibel', reason: 'Sociale connectie is belangrijk' },
+  ];
+}
+
+// Intent detection
+function detectIntent(msg) {
+  const m = msg.toLowerCase().trim();
+  if (/^(hoi|hey|hallo|hi|yo|goedemorgen|goedemiddag|goedenavond)/.test(m)) return 'greeting';
+  if (/(\d+)\s*(uur|u)\s*(vrij|tijd|over|beschikbaar)/.test(m) || /(vrij|tijd|beschikbaar).*?(\d+)\s*(uur|u)/.test(m)) return 'time_free';
+  if (/geen\s*(zin|motivatie|energie)|moe|uitgeput|lazy|lui/.test(m)) return 'no_motivation';
+  if (/sport|gym|workout|hardlopen|fitness|bewegen|trainen/.test(m)) return 'exercise';
+  if (/plan|organiseer|structuur|schema|indelen/.test(m)) return 'planning';
+  if (/goed|prima|lekker|super|top|geweldig/.test(m) && m.length < 30) return 'good';
+  if (/moe|slecht|bah|niet\s*lekker|down/.test(m) && m.length < 30) return 'tired';
+  return 'default';
+}
+
+function extractHours(msg) {
+  const match = msg.match(/(\d+)\s*(uur|u)/i);
+  return match ? match[1] : '2';
+}
+
+// Render functions
+function renderMessage(content, type) {
+  const el = document.createElement('div');
+  el.className = `message ${type}`;
+  let html = `<div class="label">${type === 'bot' ? 'Orbit' : 'Jij'}</div>`;
+  html += `<div>${content.text || content}</div>`;
+
+  if (content.tasks) {
+    html += '<div class="task-cards">';
+    content.tasks.forEach(t => {
+      html += `<div class="task-card" onclick="selectTask('${t.name}')">
+        <div class="task-icon">${t.icon}</div>
+        <div class="task-name">${t.name}</div>
+        <div class="task-meta">${t.time}</div>
+        <div class="task-reason">"${t.reason}"</div>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  if (content.checklist) {
+    html += '<div class="checklist">';
+    content.checklist.forEach((item, i) => {
+      html += `<div class="check-item" onclick="toggleCheck(this)">
+        <div class="checkbox"></div>
+        <span>${item}</span>
+      </div>`;
+    });
+    html += '</div>';
+    if (content.followUp) {
+      html += `<div style="margin-top:10px; font-size:13px; color:var(--accent);">${content.followUp}</div>`;
+    }
+  }
+
+  if (content.suggestions) {
+    html += '<div class="suggestions">';
+    content.suggestions.forEach(s => {
+      html += `<div class="suggestion-chip" onclick="sendQuick('${s}')">${s}</div>`;
+    });
+    html += '</div>';
+  }
+
+  if (content.followUp && !content.checklist) {
+    html += `<div style="margin-top:10px; font-size:13px; color:var(--text2);">${content.followUp}</div>`;
+  }
+
+  el.innerHTML = html;
+  document.getElementById('chatMessages').appendChild(el);
+  scrollChat();
+}
+
+function scrollChat() {
+  const c = document.getElementById('chatMessages');
+  setTimeout(() => c.scrollTop = c.scrollHeight, 50);
+}
+
+function showTyping() {
+  document.getElementById('typingIndicator').classList.add('show');
+  scrollChat();
+}
+
+function hideTyping() {
+  document.getElementById('typingIndicator').classList.remove('show');
+}
+
+// User actions
+function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  renderMessage(msg, 'user');
+  input.value = '';
+  input.style.height = 'auto';
+
+  showTyping();
+  const delay = 600 + Math.random() * 800;
+  setTimeout(() => {
+    hideTyping();
+    const intent = detectIntent(msg);
+    let response;
+    if (intent === 'time_free') {
+      response = botResponses.time_free(extractHours(msg));
+    } else {
+      response = botResponses[intent]();
+    }
+    renderMessage(response, 'bot');
+  }, delay);
+}
+
+function sendQuick(text) {
+  document.getElementById('chatInput').value = text;
+  sendMessage();
+}
+
+function selectTask(name) {
+  sendQuick(`Ik kies: ${name}`);
+}
+
+function toggleCheck(el) {
+  el.classList.toggle('checked');
+  const total = el.parentElement.querySelectorAll('.check-item').length;
+  const done = el.parentElement.querySelectorAll('.check-item.checked').length;
+  if (done === total) {
+    setTimeout(() => {
+      renderMessage({ text: `Alles afgevinkt! Je bent er klaar voor. Succes! Wil je dat ik een timer zet?`, suggestions: ['Ja, 25 min timer', 'Nee, bedankt'] }, 'bot');
+    }, 500);
+  }
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+// Auto-resize textarea
+document.addEventListener('DOMContentLoaded', () => {
+  const input = document.getElementById('chatInput');
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 100) + 'px';
+  });
+});
+
+// Tab switching
+function switchTab(tab, el) {
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('panel-' + tab).classList.add('active');
+}
+
+// Welcome
+function selectEnergy(el) {
+  document.querySelectorAll('.energy-option').forEach(e => e.classList.remove('selected'));
+  el.classList.add('selected');
+  userEnergy = el.dataset.energy;
+}
+
+function startApp() {
+  document.getElementById('welcome').classList.add('hidden');
+  setTimeout(() => {
+    const greeting = botResponses.greeting();
+    renderMessage(greeting, 'bot');
+  }, 400);
+}
+
+// Habits rendering
+function renderHabits() {
+  const container = document.getElementById('habitsList');
+  container.innerHTML = '';
+  habits.forEach(h => {
+    const done = h.weekly.filter(Boolean).length;
+    const pct = Math.round((done / h.goal) * 100);
+    let daysHtml = '';
+    for (let i = 0; i < 7; i++) {
+      const cls = (h.weekly[i] ? 'done' : '') + (i === today ? ' today' : '');
+      daysHtml += `<div class="habit-day ${cls}" onclick="toggleHabitDay(this, '${h.name}', ${i})">${dayNames[i]}</div>`;
+    }
+    container.innerHTML += `
+      <div class="habit-card">
+        <div class="habit-header">
+          <div class="habit-info">
+            <div class="habit-icon" style="background:${h.color}22">${h.icon}</div>
+            <div>
+              <div class="habit-name">${h.name}</div>
+              <div class="habit-streak">${h.streak} dagen streak</div>
+            </div>
+          </div>
+          <div style="font-size:13px; color:var(--text2)">${done}/${h.goal}</div>
+        </div>
+        <div class="habit-days">${daysHtml}</div>
+        <div class="habit-progress">
+          <div class="habit-progress-bar" style="width:${Math.min(pct,100)}%; background:${h.color}"></div>
+        </div>
+      </div>`;
+  });
+}
+
+function toggleHabitDay(el, name, dayIdx) {
+  const habit = habits.find(h => h.name === name);
+  if (habit) {
+    habit.weekly[dayIdx] = !habit.weekly[dayIdx];
+    renderHabits();
+  }
+}
+
+function addHabit(type) {
+  if (type === 'stretch') {
+    habits.push({ name: 'Stretchen', icon: '\u{1F938}', color: '#ffd93d', streak: 0, weekly: [false,false,false,false,false,false,false], goal: 5 });
+    renderHabits();
+    alert('Stretchen toegevoegd aan je gewoontes!');
+  }
+}
+
+// Timer
+function setTimer(mins, el) {
+  document.querySelectorAll('.timer-preset').forEach(p => p.classList.remove('active'));
+  if (el) el.classList.add('active');
+  timerSeconds = mins * 60;
+  timerTotal = mins * 60;
+  if (timerRunning) { clearInterval(timerInterval); timerRunning = false; }
+  updateTimerDisplay();
+  document.getElementById('timerPlayBtn').innerHTML = '&#9654;';
+  updateTimerProgress();
+}
+
+function updateTimerDisplay() {
+  const m = Math.floor(timerSeconds / 60);
+  const s = timerSeconds % 60;
+  document.getElementById('timerDisplay').textContent =
+    String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+function updateTimerProgress() {
+  const pct = timerSeconds / timerTotal;
+  const circ = 2 * Math.PI * 110;
+  document.getElementById('timerProgress').style.strokeDashoffset = circ * (1 - pct);
+}
+
+function toggleTimer() {
+  if (timerRunning) {
+    clearInterval(timerInterval);
+    timerRunning = false;
+    document.getElementById('timerPlayBtn').innerHTML = '&#9654;';
+  } else {
+    if (timerSeconds <= 0) { setTimer(5); return; }
+    timerRunning = true;
+    document.getElementById('timerPlayBtn').innerHTML = '&#10074;&#10074;';
+    timerInterval = setInterval(() => {
+      timerSeconds--;
+      updateTimerDisplay();
+      updateTimerProgress();
+      if (timerSeconds <= 0) {
+        clearInterval(timerInterval);
+        timerRunning = false;
+        document.getElementById('timerPlayBtn').innerHTML = '&#9654;';
+        document.getElementById('timerLabel').textContent = 'Tijd is om!';
+        document.getElementById('timerContext').textContent = 'Goed gedaan! Klaar voor de volgende activiteit?';
+        try { navigator.vibrate?.(300); } catch(e) {}
+      }
+    }, 1000);
+  }
+}
+
+function resetTimer() {
+  clearInterval(timerInterval);
+  timerRunning = false;
+  const activePreset = document.querySelector('.timer-preset.active');
+  const mins = activePreset ? parseInt(activePreset.textContent) : 5;
+  timerSeconds = mins * 60;
+  timerTotal = mins * 60;
+  updateTimerDisplay();
+  updateTimerProgress();
+  document.getElementById('timerPlayBtn').innerHTML = '&#9654;';
+  document.getElementById('timerLabel').textContent = 'Ontspannen';
+}
+
+function toggleProfile() {
+  alert('Profiel instellingen komen in een volgende versie!');
+}
+
+// Init
+renderHabits();
+updateTimerProgress();
+</script>
+
+</body>
+</html>
