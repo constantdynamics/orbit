@@ -5,6 +5,8 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
+/* ── Row types ── */
+
 export type HabitRow = {
   id: string;
   name: string;
@@ -15,6 +17,11 @@ export type HabitRow = {
   goal: number;
   user_id: string;
   created_at: string;
+  archived: boolean;
+  reminder_time: string | null;
+  scheduled_time: string | null;
+  streak_freezes: number;
+  milestones_reached: number[];
 };
 
 export type InsightRow = {
@@ -23,6 +30,70 @@ export type InsightRow = {
   title: string;
   description: string;
   icon: string;
+  user_id: string;
+  created_at: string;
+};
+
+export type TaskRow = {
+  id: string;
+  title: string;
+  description: string;
+  priority: "high" | "medium" | "low";
+  completed: boolean;
+  deadline: string | null;
+  timeslot: string | null;
+  recurring: "none" | "daily" | "weekly" | "monthly";
+  parent_id: string | null;
+  order_index: number;
+  user_id: string;
+  created_at: string;
+};
+
+export type ChatMessageRow = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  user_id: string;
+  created_at: string;
+};
+
+export type ChallengeRow = {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  deadline: string;
+  progress: number;
+  target: number;
+  completed: boolean;
+  user_id: string;
+  created_at: string;
+};
+
+export type BossBattleRow = {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  steps: BossBattleStep[];
+  current_step: number;
+  completed: boolean;
+  user_id: string;
+  created_at: string;
+};
+
+export type BossBattleStep = {
+  title: string;
+  completed: boolean;
+};
+
+export type TimerSessionRow = {
+  id: string;
+  duration_minutes: number;
+  task_id: string | null;
+  task_name: string | null;
+  completed: boolean;
+  mode: "focus" | "break";
   user_id: string;
   created_at: string;
 };

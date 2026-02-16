@@ -1,0 +1,400 @@
+.panel {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+.active { display: flex; }
+
+.container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.stats {
+  font-size: 13px;
+  color: var(--text2);
+}
+
+.statHighlight {
+  font-weight: 700;
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.addBtn {
+  padding: 8px 16px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none;
+  border-radius: 20px;
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.addBtn:hover { transform: scale(1.05); }
+
+.filters {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.filterBtn {
+  padding: 6px 14px;
+  background: var(--surface);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px;
+  color: var(--text2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.filterBtn:hover { color: var(--text); }
+.filterActive {
+  background: var(--accent) !important;
+  color: white !important;
+  border-color: var(--accent) !important;
+}
+
+.taskList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.emptyState {
+  text-align: center;
+  padding: 40px 16px;
+  color: var(--text3);
+  font-size: 14px;
+}
+
+/* Task card */
+.taskCard {
+  padding: 14px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid rgba(255,255,255,0.06);
+  transition: all 0.2s;
+}
+.taskCard:hover { border-color: rgba(255,255,255,0.12); }
+.taskDone { opacity: 0.6; }
+
+.taskTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dragHandle {
+  color: var(--text3);
+  cursor: grab;
+  font-size: 14px;
+  padding: 2px;
+  user-select: none;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.dragHandle:active { cursor: grabbing; }
+
+.taskCheckbox {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--text3);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s;
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+.taskContent {
+  flex: 1;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.taskTitle {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  word-break: break-word;
+}
+.taskDone .taskTitle {
+  text-decoration: line-through;
+  color: var(--text3);
+}
+
+.taskMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.priorityBadge,
+.recurringBadge,
+.timeBadge,
+.deadlineBadge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.1);
+  white-space: nowrap;
+}
+.recurringBadge {
+  color: var(--accent);
+  border-color: rgba(108,99,255,0.3);
+}
+.timeBadge {
+  color: var(--text2);
+}
+.deadlineBadge {
+  color: var(--text2);
+}
+.overdue {
+  color: #ef4444 !important;
+  border-color: rgba(239,68,68,0.3) !important;
+}
+
+.deleteBtn {
+  background: none;
+  border: none;
+  color: var(--text3);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  transition: color 0.2s;
+  flex-shrink: 0;
+}
+.deleteBtn:hover { color: #ef4444; }
+
+/* Subtasks */
+.subtasks {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+
+.subtaskHeader {
+  font-size: 11px;
+  color: var(--text3);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+
+.subtaskItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s;
+  font-size: 13px;
+}
+.subtaskItem:hover { background: var(--surface2); }
+
+.subtaskCheck {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--text3);
+  border-radius: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent3);
+  font-weight: 700;
+}
+.subtaskDone .subtaskCheck {
+  background: var(--accent3);
+  border-color: var(--accent3);
+  color: var(--bg);
+}
+.subtaskDone span {
+  text-decoration: line-through;
+  color: var(--text3);
+}
+
+/* Form overlay */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 200;
+  animation: fadeIn 0.2s;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.form {
+  width: 100%;
+  max-width: 480px;
+  background: var(--surface);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 24px 20px 32px;
+  max-height: 85vh;
+  overflow-y: auto;
+  animation: slideUp 0.3s ease-out;
+}
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+.form h3 {
+  font-size: 18px;
+  margin-bottom: 16px;
+}
+
+.formInput {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s;
+}
+.formInput:focus { border-color: var(--accent); }
+
+.formTextarea {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+  resize: none;
+  margin-top: 8px;
+  transition: border-color 0.2s;
+}
+.formTextarea:focus { border-color: var(--accent); }
+
+.formRow {
+  margin-top: 14px;
+}
+.formRow label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.prioritySelect,
+.recurringSelect {
+  display: flex;
+  gap: 6px;
+}
+
+.prioBtn, .recurBtn {
+  flex: 1;
+  padding: 8px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 10px;
+  color: var(--text2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.prioActive, .recurActive {
+  border-color: var(--accent);
+}
+
+.subtaskInputRow {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.subtaskAddBtn {
+  width: 40px;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: white;
+  font-size: 18px;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+.subtaskFormItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: var(--surface2);
+  border-radius: 8px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.subtaskRemoveBtn {
+  background: none;
+  border: none;
+  color: var(--text3);
+  cursor: pointer;
+  font-size: 12px;
+}
+.subtaskRemoveBtn:hover { color: #ef4444; }
+
+.formActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.cancelBtn {
+  flex: 1;
+  padding: 12px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  color: var(--text2);
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.saveBtn {
+  flex: 1;
+  padding: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none;
+  border-radius: 12px;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.saveBtn:hover { transform: scale(1.02); }

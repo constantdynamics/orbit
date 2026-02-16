@@ -5,9 +5,12 @@ import styles from "./NavTabs.module.css";
 
 const tabs: { id: TabId; label: string }[] = [
   { id: "chat", label: "Chat" },
+  { id: "tasks", label: "Taken" },
   { id: "habits", label: "Gewoontes" },
   { id: "timer", label: "Timer" },
   { id: "insights", label: "Inzichten" },
+  { id: "gamification", label: "Spel" },
+  { id: "settings", label: "Thema" },
 ];
 
 type Props = {

@@ -4,15 +4,20 @@
   flex-direction: column;
   overflow: hidden;
 }
-
-.active {
-  display: flex;
-}
+.active { display: flex; }
 
 .habitsContainer {
   flex: 1;
   overflow-y: auto;
   padding: 16px;
+  position: relative;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
 }
 
 .sectionTitle {
@@ -21,9 +26,21 @@
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--text3);
-  margin-bottom: 12px;
   margin-top: 8px;
 }
+
+.addHabitBtn {
+  padding: 6px 14px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none;
+  border-radius: 16px;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.addHabitBtn:hover { transform: scale(1.05); }
 
 .habitCard {
   padding: 16px;
@@ -33,21 +50,19 @@
   margin-bottom: 10px;
   transition: all 0.2s;
 }
-
-.habitCard:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-}
+.habitCard:hover { border-color: rgba(255, 255, 255, 0.12); }
+.archivedCard { opacity: 0.5; }
 
 .habitHeader {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   margin-bottom: 10px;
 }
 
 .habitInfo {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
 }
 
@@ -59,16 +74,40 @@
   align-items: center;
   justify-content: center;
   font-size: 18px;
+  flex-shrink: 0;
 }
 
-.habitName {
-  font-size: 15px;
-  font-weight: 600;
-}
+.habitName { font-size: 15px; font-weight: 600; }
 
 .habitStreak {
   font-size: 12px;
   color: var(--accent3);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.freezeBadge {
+  padding: 2px 6px;
+  background: rgba(0, 180, 216, 0.15);
+  border-radius: 8px;
+  font-size: 10px;
+  color: #00b4d8;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.freezeBadge:hover { background: rgba(0, 180, 216, 0.25); }
+
+.scheduledTime, .reminderTime {
+  font-size: 11px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
+.habitActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .habitCount {
@@ -76,10 +115,19 @@
   color: var(--text2);
 }
 
-.habitMeta {
-  font-size: 12px;
-  color: var(--text2);
+.editHabitBtn, .archiveHabitBtn {
+  background: none;
+  border: none;
+  color: var(--text3);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  transition: color 0.2s;
 }
+.editHabitBtn:hover { color: var(--accent); }
+.archiveHabitBtn:hover { color: var(--accent2); }
+
+.habitMeta { font-size: 12px; color: var(--text2); }
 
 .habitDays {
   display: flex;
@@ -100,20 +148,15 @@
   cursor: pointer;
   transition: all 0.2s;
 }
-
 .done {
   background: rgba(67, 233, 123, 0.2);
   color: var(--accent3);
 }
-
 .today {
   border: 2px solid var(--accent);
   color: var(--text);
 }
-
-.habitDay:hover {
-  transform: scale(1.1);
-}
+.habitDay:hover { transform: scale(1.1); }
 
 .habitProgress {
   margin-top: 10px;
@@ -122,14 +165,227 @@
   border-radius: 2px;
   overflow: hidden;
 }
-
 .habitProgressBar {
   height: 100%;
   border-radius: 2px;
   transition: width 0.5s ease-out;
 }
 
-/* Suggestion card */
+/* Milestones */
+.milestoneTracker {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.milestoneLabel { color: var(--text3); }
+.milestoneValue { color: var(--text2); font-weight: 600; }
+.milestoneBar {
+  width: 100%;
+  height: 3px;
+  background: var(--surface2);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.milestoneBarFill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.5s ease-out;
+}
+
+.milestonesBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.milestoneBadge {
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.milestonePopup {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: linear-gradient(135deg, rgba(108,99,255,0.2), rgba(255,101,132,0.2));
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  margin-bottom: 12px;
+  animation: msg-in 0.3s ease-out;
+}
+.milestonePopup .milestoneIcon { font-size: 28px; }
+.milestonePopup strong { color: var(--accent); }
+.milestonePopup div { font-size: 13px; }
+
+.archivedToggle {
+  width: 100%;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: var(--radius-sm);
+  color: var(--text2);
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 12px;
+  margin-bottom: 8px;
+  transition: all 0.2s;
+}
+.archivedToggle:hover { color: var(--text); }
+
+/* Form */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 200;
+  animation: fadeIn 0.2s;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.form {
+  width: 100%;
+  max-width: 480px;
+  background: var(--surface);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 24px 20px 32px;
+  max-height: 85vh;
+  overflow-y: auto;
+  animation: slideUp 0.3s ease-out;
+}
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+.form h3 { font-size: 18px; margin-bottom: 16px; }
+
+.formInput {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.2s;
+}
+.formInput:focus { border-color: var(--accent); }
+
+.formRow {
+  margin-top: 14px;
+}
+.formRow label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: block;
+  margin-bottom: 6px;
+}
+
+.iconGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.iconOption {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  border-radius: 8px;
+  background: var(--surface2);
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 2px solid transparent;
+}
+.iconOption:hover { transform: scale(1.1); }
+.iconSelected { border-color: var(--accent); background: rgba(108,99,255,0.15); }
+
+.colorGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.colorOption {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 3px solid transparent;
+}
+.colorOption:hover { transform: scale(1.15); }
+.colorSelected { border-color: white; box-shadow: 0 0 0 2px var(--accent); }
+
+.goalSelect {
+  display: flex;
+  gap: 6px;
+}
+.goalBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.goalActive {
+  background: var(--accent) !important;
+  color: white !important;
+  border-color: var(--accent) !important;
+}
+
+.formActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+.cancelBtn {
+  flex: 1;
+  padding: 12px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  color: var(--text2);
+  font-size: 14px;
+  cursor: pointer;
+}
+.saveBtn {
+  flex: 1;
+  padding: 12px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none;
+  border-radius: 12px;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.saveBtn:hover { transform: scale(1.02); }
+
+/* Suggestion cards (kept from original) */
 .suggestionCard {
   padding: 16px;
   background: var(--surface);
@@ -138,20 +394,17 @@
   border-left: 3px solid var(--accent);
   margin-bottom: 10px;
 }
-
 .suggestionText {
   font-size: 13px;
   color: var(--text2);
   line-height: 1.5;
   margin-top: 8px;
 }
-
 .suggestionActions {
   display: flex;
   gap: 8px;
   margin-top: 10px;
 }
-
 .suggestionChip {
   padding: 8px 14px;
   background: rgba(108, 99, 255, 0.15);
@@ -162,12 +415,10 @@
   cursor: pointer;
   transition: all 0.2s;
 }
-
 .suggestionChip:hover {
   background: rgba(108, 99, 255, 0.25);
   transform: scale(1.03);
 }
-
 .suggestionChipSecondary {
   padding: 8px 14px;
   background: rgba(255, 255, 255, 0.05);
@@ -176,5 +427,4 @@
   font-size: 13px;
   color: var(--text3);
   cursor: pointer;
-  transition: all 0.2s;
 }
