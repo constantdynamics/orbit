@@ -4,6 +4,7 @@ import type { TabId } from "@/app/page";
 import styles from "./NavTabs.module.css";
 
 const tabs: { id: TabId; label: string }[] = [
+  { id: "planning", label: "Planning" },
   { id: "chat", label: "Chat" },
   { id: "tasks", label: "Taken" },
   { id: "habits", label: "Gewoontes" },

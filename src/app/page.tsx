@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import Header from "@/components/Header";
 import NavTabs from "@/components/NavTabs";
+import PlanningPanel from "@/components/PlanningPanel";
 import ChatPanel from "@/components/ChatPanel";
 import TasksPanel from "@/components/TasksPanel";
 import HabitsPanel from "@/components/HabitsPanel";
@@ -15,11 +16,11 @@ import { ThemeProvider } from "@/lib/ThemeContext";
 import { defaultTasks, type Task } from "@/data/tasks";
 import { defaultHabits, type Habit } from "@/data/habits";
 
-export type TabId = "chat" | "tasks" | "habits" | "timer" | "insights" | "gamification" | "settings";
+export type TabId = "planning" | "chat" | "tasks" | "habits" | "timer" | "insights" | "gamification" | "settings";
 export type EnergyLevel = "low" | "medium" | "high";
 
 function AppContent() {
-  const [activeTab, setActiveTab] = useState<TabId>("chat");
+  const [activeTab, setActiveTab] = useState<TabId>("planning");
   const [energy, setEnergy] = useState<EnergyLevel>("medium");
   const [started, setStarted] = useState(false);
   const [tasks, setTasks] = useState<Task[]>(defaultTasks);
@@ -39,6 +40,7 @@ function AppContent() {
       {!started && <WelcomeOverlay onStart={handleStart} />}
       <Header />
       <NavTabs activeTab={activeTab} onTabChange={setActiveTab} />
+      <PlanningPanel active={activeTab === "planning"} />
       <ChatPanel active={activeTab === "chat"} energy={energy} started={started} onAddTask={handleAddTaskFromChat} />
       <TasksPanel active={activeTab === "tasks"} tasks={tasks} onTasksChange={setTasks} />
       <HabitsPanel active={activeTab === "habits"} />
