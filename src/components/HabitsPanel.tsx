@@ -1,7 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { defaultHabits, habitIcons, habitColors, MILESTONE_THRESHOLDS, type Habit } from "@/data/habits";
+import {
+  defaultHabits,
+  habitIcons,
+  habitColors,
+  MILESTONE_THRESHOLDS,
+  TROPHIES,
+  calculateRaceData,
+  getEarnedTrophies,
+  getNextTrophy,
+  type Habit,
+  type RaceData,
+} from "@/data/habits";
 import styles from "./HabitsPanel.module.css";
 
 const dayNames = ["Zo", "Ma", "Di", "Wo", "Do", "Vr", "Za"];
@@ -15,6 +26,7 @@ export default function HabitsPanel({ active }: Props) {
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [milestonePopup, setMilestonePopup] = useState<{ habit: string; milestone: number } | null>(null);
+  const [trophyPopup, setTrophyPopup] = useState<{ habit: string; trophy: string } | null>(null);
 
   const activeHabits = habits.filter((h) => !h.archived);
   const archivedHabits = habits.filter((h) => h.archived);
@@ -26,7 +38,6 @@ export default function HabitsPanel({ active }: Props) {
         const weekly = [...h.weekly];
         weekly[dayIdx] = !weekly[dayIdx];
 
-        const newDone = weekly.filter(Boolean).length;
         let newStreak = h.streak;
         if (weekly[dayIdx]) {
           newStreak = h.streak + 1;
@@ -34,6 +45,7 @@ export default function HabitsPanel({ active }: Props) {
           newStreak = Math.max(0, h.streak - 1);
         }
 
+        // Update milestones
         const newMilestones = [...h.milestones_reached];
         for (const threshold of MILESTONE_THRESHOLDS) {
           if (newStreak >= threshold && !newMilestones.includes(threshold)) {
@@ -43,7 +55,32 @@ export default function HabitsPanel({ active }: Props) {
           }
         }
 
-        return { ...h, weekly, streak: newStreak, milestones_reached: newMilestones };
+        // Check for new trophies
+        const oldTrophies = getEarnedTrophies(h.streak);
+        const newTrophies = getEarnedTrophies(newStreak);
+        if (newTrophies.length > oldTrophies.length) {
+          const latestTrophy = newTrophies[newTrophies.length - 1];
+          setTrophyPopup({ habit: h.name, trophy: `${latestTrophy.emoji} ${latestTrophy.name}` });
+          setTimeout(() => setTrophyPopup(null), 3500);
+        }
+
+        // Update personal record
+        const newPR = Math.max(h.personal_record, newStreak);
+
+        // Record streak in history when streak breaks
+        let newHistory = [...h.streak_history];
+        if (!weekly[dayIdx] && h.streak > 0 && !newHistory.includes(h.streak)) {
+          newHistory = [...newHistory, h.streak];
+        }
+
+        return {
+          ...h,
+          weekly,
+          streak: newStreak,
+          milestones_reached: newMilestones,
+          personal_record: newPR,
+          streak_history: newHistory,
+        };
       })
     );
   }
@@ -86,6 +123,18 @@ export default function HabitsPanel({ active }: Props) {
   return (
     <div className={`${styles.panel} ${active ? styles.active : ""}`}>
       <div className={styles.habitsContainer}>
+        {/* Trophy popup */}
+        {trophyPopup && (
+          <div className={styles.trophyPopup}>
+            <span style={{ fontSize: 28 }}>{"\u{1F3C6}"}</span>
+            <div>
+              <strong>Trofee ontgrendeld!</strong>
+              <div style={{ fontSize: 13 }}>{trophyPopup.habit}: {trophyPopup.trophy}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Milestone popup */}
         {milestonePopup && (
           <div className={styles.milestonePopup}>
             <span className={styles.milestoneIcon}>&#127942;</span>
@@ -103,10 +152,26 @@ export default function HabitsPanel({ active }: Props) {
           </button>
         </div>
 
+        {/* Race legend */}
+        <div className={styles.raceLegend}>
+          <span className={styles.legendItem}>
+            <span className={`${styles.legendDot} ${styles.legendDotAhead}`} /> Voor je
+          </span>
+          <span className={styles.legendItem}>
+            <span className={`${styles.legendDot} ${styles.legendDotCurrent}`} /> Jij nu
+          </span>
+          <span className={styles.legendItem}>
+            <span className={`${styles.legendDot} ${styles.legendDotBeaten}`} /> Verslagen
+          </span>
+        </div>
+
         {activeHabits.map((habit) => {
           const done = habit.weekly.filter(Boolean).length;
           const pct = Math.round((done / habit.goal) * 100);
           const nextMilestone = MILESTONE_THRESHOLDS.find((t) => !habit.milestones_reached.includes(t)) || null;
+          const raceData = calculateRaceData(habit);
+          const earnedTrophies = getEarnedTrophies(habit.streak);
+          const nextTrophy = getNextTrophy(habit.streak);
 
           return (
             <div key={habit.id} className={styles.habitCard}>
@@ -165,6 +230,30 @@ export default function HabitsPanel({ active }: Props) {
                   style={{ width: `${Math.min(pct, 100)}%`, background: habit.color }}
                 />
               </div>
+
+              {/* Race Visualization */}
+              <RaceVisualization raceData={raceData} habit={habit} />
+
+              {/* Trophies */}
+              <div className={styles.trophySection}>
+                {TROPHIES.map((trophy) => {
+                  const earned = earnedTrophies.some((t) => t.level === trophy.level);
+                  return (
+                    <span
+                      key={trophy.level}
+                      className={`${styles.trophyBadge} ${earned ? styles.trophyBadgeEarned : styles.trophyBadgeLocked}`}
+                      title={`${trophy.name}: ${trophy.requiredDays} dagen streak`}
+                    >
+                      {trophy.emoji} {trophy.requiredDays}d
+                    </span>
+                  );
+                })}
+              </div>
+              {nextTrophy && (
+                <div className={styles.trophyNextInfo}>
+                  Nog {nextTrophy.requiredDays - habit.streak} dag{nextTrophy.requiredDays - habit.streak !== 1 ? "en" : ""} tot {nextTrophy.emoji} {nextTrophy.name}
+                </div>
+              )}
 
               {nextMilestone && (
                 <div className={styles.milestoneTracker}>
@@ -235,6 +324,54 @@ export default function HabitsPanel({ active }: Props) {
   );
 }
 
+/* Race Visualization Component */
+function RaceVisualization({ raceData, habit }: { raceData: RaceData; habit: Habit }) {
+  if (raceData.positions.length <= 1 && raceData.positions[0]?.value === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.raceSection}>
+      <div className={styles.raceLabel}>Race positie</div>
+      <div className={styles.raceTrack}>
+        {raceData.positions.map((pos, index) => {
+          const posNumber = index + 1;
+          const isAhead = posNumber < raceData.currentPosition;
+          const isCurrent = pos.isCurrent;
+          const isBeaten = posNumber > raceData.currentPosition;
+
+          let blockClass = styles.raceBlockBeaten;
+          if (isAhead) blockClass = styles.raceBlockAhead;
+          if (isCurrent) blockClass = styles.raceBlockCurrent;
+
+          return (
+            <div
+              key={index}
+              className={`${styles.raceBlock} ${blockClass} ${pos.isPersonalRecord ? styles.raceBlockPR : ""}`}
+            >
+              <span>{pos.value}</span>
+              <span className={styles.raceBlockTooltip}>
+                {pos.isCurrent ? "Jij nu" : pos.isPersonalRecord ? `PR: ${pos.value}d` : `${pos.value} dagen`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div className={styles.racePosition}>
+        <span className={styles.racePositionLabel}>
+          #{raceData.currentPosition} / {raceData.totalPositions}
+        </span>
+        {raceData.nextTarget && (
+          <span className={styles.raceNextTarget}>
+            +{raceData.nextTarget.value - habit.streak} tot #{raceData.nextTarget.position}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* Habit Form */
 function HabitForm({
   habit,
   onSave,
@@ -266,6 +403,8 @@ function HabitForm({
       scheduled_time: scheduledTime || null,
       streak_freezes: habit?.streak_freezes ?? 3,
       milestones_reached: habit?.milestones_reached || [],
+      streak_history: habit?.streak_history || [],
+      personal_record: habit?.personal_record || 0,
     });
   }
 
