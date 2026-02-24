@@ -46,7 +46,7 @@
   transition: all 0.3s;
   border: 1px solid rgba(255,255,255,0.1);
 }
-.lightTrack { background: #e0e0e0; border-color: #ccc; }
+.lightTrack { background: var(--accent); border-color: var(--accent); }
 .toggleThumb {
   width: 24px;
   height: 24px;
@@ -61,7 +61,87 @@
   justify-content: center;
   font-size: 12px;
 }
-.lightThumb { left: 25px; background: #f59e0b; }
+.lightThumb { left: 25px; background: white; }
+
+/* Mode select (#7) */
+.modeSelect {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.modeBtn {
+  flex: 1;
+  padding: 8px 12px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 10px;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.modeBtn:hover { color: var(--text); }
+.modeActive {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: white;
+  border-color: transparent;
+}
+
+/* Custom color picker (#8) */
+.customColorSection {
+  display: flex;
+  gap: 16px;
+}
+.colorPickerRow {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.colorPickerRow label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.colorPicker {
+  width: 100%;
+  height: 40px;
+  border: 2px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  background: var(--surface2);
+  cursor: pointer;
+  padding: 2px;
+}
+.colorPicker::-webkit-color-swatch-wrapper { padding: 2px; }
+.colorPicker::-webkit-color-swatch { border-radius: 6px; border: none; }
+
+/* Compact toggle (#9) */
+.compactToggle { flex-shrink: 0; }
+
+/* Export section (#84, #86) */
+.exportSection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.exportBtn {
+  padding: 8px 16px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border: none;
+  border-radius: 10px;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.exportBtn:hover { transform: scale(1.03); }
 
 /* Color grid */
 .colorGrid {

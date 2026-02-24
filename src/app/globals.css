@@ -106,3 +106,70 @@ body {
     transform: translateY(-8px);
   }
 }
+
+/* Compact view (#9) */
+.compact .app {
+  font-size: 13px;
+}
+
+/* Undo toast (#13) */
+.undoToast {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  z-index: 9999;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  animation: slideUp 0.3s ease;
+}
+.undoToast button {
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translate(-50%, 20px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* Empty state illustrations (#12) */
+.emptyStateIllustration {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text3);
+}
+.emptyStateIllustration .emptyIcon {
+  font-size: 48px;
+  margin-bottom: 12px;
+  opacity: 0.6;
+  animation: float 3s ease-in-out infinite;
+}
+.emptyStateIllustration h3 {
+  font-size: 16px;
+  color: var(--text2);
+  margin-bottom: 6px;
+}
+.emptyStateIllustration p {
+  font-size: 13px;
+  color: var(--text3);
+  max-width: 260px;
+}

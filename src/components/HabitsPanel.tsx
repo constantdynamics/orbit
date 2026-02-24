@@ -680,6 +680,8 @@ function HabitForm({
       battle_cooldown_end: habit?.battle_cooldown_end || null,
       battle_today: habit?.battle_today || { good: 0, bad: 0, entries: [] },
       battle_history: habit?.battle_history || {},
+      category: habit?.category || "overig",
+      flexibleGoal: habit?.flexibleGoal ?? true,
     });
   }
 

@@ -15,6 +15,7 @@ import {
   type ActivityType,
   type DaySlot,
   type PlannedActivity,
+  type PrepStep,
   type WeekPlan,
 } from "@/data/planning";
 import styles from "./PlanningPanel.module.css";
@@ -38,6 +39,57 @@ type WizardMsg = {
   options?: string[];
   multiSelect?: boolean;
 };
+
+/* ── #37 Conflict Detection Helper ── */
+
+/**
+ * Parse a "HH:MM" time string into total minutes since midnight.
+ */
+function timeToMinutes(time: string): number {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * Detect time-overlapping activities on the same day.
+ * Returns a map from activity id to an array of conflicting activity names.
+ */
+function detectConflicts(
+  activities: PlannedActivity[]
+): Map<string, string[]> {
+  const conflicts = new Map<string, string[]>();
+
+  for (let i = 0; i < activities.length; i++) {
+    for (let j = i + 1; j < activities.length; j++) {
+      const a = activities[i];
+      const b = activities[j];
+
+      // Only check activities on the same day
+      if (a.dayIndex !== b.dayIndex) continue;
+
+      const aStart = timeToMinutes(a.startTime);
+      const aEnd = aStart + a.durationMinutes;
+      const bStart = timeToMinutes(b.startTime);
+      const bEnd = bStart + b.durationMinutes;
+
+      // Check if intervals [aStart, aEnd) and [bStart, bEnd) overlap
+      if (aStart < bEnd && bStart < aEnd) {
+        const aLabel = a.customName || getActivityLabel(a.activity);
+        const bLabel = b.customName || getActivityLabel(b.activity);
+
+        // Add conflict for activity a
+        if (!conflicts.has(a.id)) conflicts.set(a.id, []);
+        conflicts.get(a.id)!.push(bLabel);
+
+        // Add conflict for activity b
+        if (!conflicts.has(b.id)) conflicts.set(b.id, []);
+        conflicts.get(b.id)!.push(aLabel);
+      }
+    }
+  }
+
+  return conflicts;
+}
 
 export default function PlanningPanel({ active }: Props) {
   const [weekPlan, setWeekPlan] = useState<WeekPlan | null>(null);
@@ -351,6 +403,68 @@ export default function PlanningPanel({ active }: Props) {
     });
   }
 
+  /* ── #38 Copy Previous Week ── */
+  function copyPreviousWeek() {
+    if (!weekPlan) return;
+    const copiedActivities: PlannedActivity[] = weekPlan.activities.map((a) => ({
+      ...a,
+      id: genPlanId(),
+      prepSteps: a.prepSteps.map((p) => ({
+        ...p,
+        id: genPlanId(),
+        done: false,
+      })),
+    }));
+
+    setWeekPlan({
+      ...weekPlan,
+      id: genPlanId(),
+      weekLabel: `Week ${getWeekNumber()}`,
+      activities: copiedActivities,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  /* ── #39 Add/Remove Custom Prep Step ── */
+  function addCustomPrepStep(activityId: string, label: string, offsetMinutes: number) {
+    if (!weekPlan) return;
+    const newStep: PrepStep = {
+      id: genPlanId(),
+      label,
+      offsetMinutes,
+      duration: 5,
+      done: false,
+    };
+    setWeekPlan({
+      ...weekPlan,
+      activities: weekPlan.activities.map((a) =>
+        a.id === activityId
+          ? {
+              ...a,
+              prepSteps: [...a.prepSteps, newStep].sort(
+                (x, y) => y.offsetMinutes - x.offsetMinutes
+              ),
+            }
+          : a
+      ),
+    });
+  }
+
+  function removePrepStep(activityId: string, prepId: string) {
+    if (!weekPlan) return;
+    setWeekPlan({
+      ...weekPlan,
+      activities: weekPlan.activities.map((a) =>
+        a.id === activityId
+          ? {
+              ...a,
+              prepSteps: a.prepSteps.filter((p) => p.id !== prepId),
+            }
+          : a
+      ),
+    });
+  }
+
   return (
     <div className={`${styles.panel} ${active ? styles.active : ""}`}>
       {weekPlan && weekPlan.activities.length > 0 ? (
@@ -388,6 +502,9 @@ export default function PlanningPanel({ active }: Props) {
               onReschedule={rescheduleActivity}
               onDelete={deleteActivity}
               onNewPlan={startWizard}
+              onCopyPreviousWeek={copyPreviousWeek}
+              onAddPrepStep={addCustomPrepStep}
+              onRemovePrepStep={removePrepStep}
             />
           )}
         </>
@@ -532,17 +649,31 @@ function WeekScheduleView({
   onReschedule,
   onDelete,
   onNewPlan,
+  onCopyPreviousWeek,
+  onAddPrepStep,
+  onRemovePrepStep,
 }: {
   plan: WeekPlan;
   onTogglePrep: (actId: string, prepId: string) => void;
   onReschedule: (actId: string, dayIdx: number, slot: DaySlot, time: string) => void;
   onDelete: (actId: string) => void;
   onNewPlan: () => void;
+  onCopyPreviousWeek: () => void;
+  onAddPrepStep: (actId: string, label: string, offsetMinutes: number) => void;
+  onRemovePrepStep: (actId: string, prepId: string) => void;
 }) {
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
   const [rDay, setRDay] = useState(0);
   const [rSlot, setRSlot] = useState<DaySlot>("avond");
   const [rTime, setRTime] = useState("19:00");
+
+  // #39 Customizable prep steps: inline add form state
+  const [addPrepForId, setAddPrepForId] = useState<string | null>(null);
+  const [newPrepLabel, setNewPrepLabel] = useState("");
+  const [newPrepOffset, setNewPrepOffset] = useState(30);
+
+  // #37 Conflict detection
+  const conflicts = detectConflicts(plan.activities);
 
   function doReschedule() {
     if (rescheduleId) {
@@ -551,10 +682,22 @@ function WeekScheduleView({
     }
   }
 
+  function handleAddPrepSubmit(activityId: string) {
+    if (newPrepLabel.trim() === "") return;
+    onAddPrepStep(activityId, newPrepLabel.trim(), newPrepOffset);
+    setNewPrepLabel("");
+    setNewPrepOffset(30);
+    setAddPrepForId(null);
+  }
+
   return (
     <div className={styles.scheduleContainer}>
       <div className={styles.scheduleHeader}>
         <h3>{plan.weekLabel}</h3>
+        {/* #38 Copy previous week button */}
+        <button className={styles.copyBtn} onClick={onCopyPreviousWeek}>
+          Kopieer vorige week
+        </button>
         <button className={styles.newPlanSmBtn} onClick={onNewPlan}>
           + Nieuw
         </button>
@@ -564,6 +707,7 @@ function WeekScheduleView({
         const donePrepCount = act.prepSteps.filter((p) => p.done).length;
         const icon = getActivityIcon(act.activity);
         const label = act.customName || getActivityLabel(act.activity);
+        const actConflicts = conflicts.get(act.id);
 
         return (
           <div key={act.id} className={styles.activityCard}>
@@ -575,6 +719,17 @@ function WeekScheduleView({
                   {act.day} &middot; {act.startTime} &middot;{" "}
                   {act.durationMinutes} min
                 </div>
+                {/* #37 Conflict badge */}
+                {actConflicts && actConflicts.length > 0 && (
+                  <div className={styles.conflictBadge}>
+                    {actConflicts.map((conflictName, idx) => (
+                      <span key={idx}>
+                        {"\u26A0\uFE0F"} Overlapt met {conflictName}
+                        {idx < actConflicts.length - 1 && <br />}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className={styles.actActions}>
                 <button
@@ -623,13 +778,36 @@ function WeekScheduleView({
                   <div
                     key={prep.id}
                     className={`${styles.timelineItem} ${prep.done ? styles.timelineDone : ""}`}
-                    onClick={() => onTogglePrep(act.id, prep.id)}
                   >
-                    <div className={styles.timelineTime}>{prepTime}</div>
-                    <div className={styles.timelineDot}>
+                    <div
+                      className={styles.timelineTime}
+                      onClick={() => onTogglePrep(act.id, prep.id)}
+                    >
+                      {prepTime}
+                    </div>
+                    <div
+                      className={styles.timelineDot}
+                      onClick={() => onTogglePrep(act.id, prep.id)}
+                    >
                       {prep.done && "\u2713"}
                     </div>
-                    <div className={styles.timelineLabel}>{prep.label}</div>
+                    <div
+                      className={styles.timelineLabel}
+                      onClick={() => onTogglePrep(act.id, prep.id)}
+                    >
+                      {prep.label}
+                    </div>
+                    {/* #39 Remove prep step button */}
+                    <button
+                      className={styles.removePrepBtn}
+                      title="Stap verwijderen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemovePrepStep(act.id, prep.id);
+                      }}
+                    >
+                      &#10005;
+                    </button>
                   </div>
                 );
               })}
@@ -643,6 +821,63 @@ function WeekScheduleView({
                 </div>
               </div>
             </div>
+
+            {/* #39 Add custom prep step */}
+            {addPrepForId === act.id ? (
+              <div className={styles.addPrepInline}>
+                <input
+                  className={styles.addPrepInput}
+                  type="text"
+                  placeholder="Stap naam..."
+                  value={newPrepLabel}
+                  onChange={(e) => setNewPrepLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddPrepSubmit(act.id);
+                    if (e.key === "Escape") setAddPrepForId(null);
+                  }}
+                  autoFocus
+                />
+                <input
+                  className={styles.addPrepInput}
+                  type="number"
+                  placeholder="Min. voor start"
+                  value={newPrepOffset}
+                  min={1}
+                  onChange={(e) => setNewPrepOffset(Number(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddPrepSubmit(act.id);
+                    if (e.key === "Escape") setAddPrepForId(null);
+                  }}
+                />
+                <button
+                  className={styles.addPrepBtn}
+                  onClick={() => handleAddPrepSubmit(act.id)}
+                >
+                  Toevoegen
+                </button>
+                <button
+                  className={styles.removePrepBtn}
+                  onClick={() => {
+                    setAddPrepForId(null);
+                    setNewPrepLabel("");
+                    setNewPrepOffset(30);
+                  }}
+                >
+                  &#10005;
+                </button>
+              </div>
+            ) : (
+              <button
+                className={styles.addPrepBtn}
+                onClick={() => {
+                  setAddPrepForId(act.id);
+                  setNewPrepLabel("");
+                  setNewPrepOffset(30);
+                }}
+              >
+                + Voorbereidingsstap
+              </button>
+            )}
           </div>
         );
       })}

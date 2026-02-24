@@ -196,7 +196,7 @@ export default function ChatPanel({ active, energy, started, onAddTask }: Props)
     saveMemory(newMemory);
   }
 
-  function addBotResponse(userMsg: string) {
+  async function addBotResponse(userMsg: string) {
     setIsTyping(true);
     updateMemory(userMsg);
 
@@ -215,22 +215,44 @@ export default function ChatPanel({ active, energy, started, onAddTask }: Props)
         subtasks: [],
         order_index: 0,
         created_at: new Date().toISOString(),
+        estimatedMinutes: null,
+        linkedHabitId: null,
       });
     }
 
-    const delay = 600 + Math.random() * 800;
-    setTimeout(() => {
-      setIsTyping(false);
-      const response = getSmartResponse(userMsg, memory, energy);
-      setMessages((prev) => {
-        const updated = [
-          ...prev,
-          { id: ++idRef.current, type: "bot" as const, content: response, timestamp: new Date().toISOString() },
-        ];
-        saveHistory(updated);
-        return updated;
+    // Try AI API first (#46), fall back to local responses
+    let response: BotResponse;
+    try {
+      const historyForApi = messages
+        .slice(-10)
+        .map((m) => ({
+          role: m.type === "user" ? "user" : "assistant",
+          content: typeof m.content === "string" ? m.content : (m.content as BotResponse).text,
+        }));
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: userMsg, history: historyForApi }),
       });
-    }, delay);
+      const data = await res.json();
+      if (data.text && data.provider !== "local") {
+        response = { text: data.text };
+      } else {
+        response = getSmartResponse(userMsg, memory, energy);
+      }
+    } catch {
+      response = getSmartResponse(userMsg, memory, energy);
+    }
+
+    setIsTyping(false);
+    setMessages((prev) => {
+      const updated = [
+        ...prev,
+        { id: ++idRef.current, type: "bot" as const, content: response, timestamp: new Date().toISOString() },
+      ];
+      saveHistory(updated);
+      return updated;
+    });
   }
 
   function sendMessage(text?: string) {

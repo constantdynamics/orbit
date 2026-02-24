@@ -1,5 +1,5 @@
 import { supabase, type HabitRow, type TaskRow, type ChatMessageRow, type ChallengeRow, type BossBattleRow, type TimerSessionRow } from "./supabase";
-import type { Habit, BattleDayData } from "@/data/habits";
+import type { Habit, BattleDayData, HabitCategory } from "@/data/habits";
 
 /* ═══ Habits ═══ */
 
@@ -24,6 +24,8 @@ export function habitToRow(h: Habit, userId: string): Omit<HabitRow, "created_at
     battle_cooldown_minutes: h.battle_cooldown_minutes,
     battle_today: h.battle_today,
     battle_history: h.battle_history as Record<string, BattleDayData>,
+    category: h.category,
+    flexible_goal: h.flexibleGoal,
     user_id: userId,
   };
 }
@@ -50,6 +52,8 @@ export function rowToHabit(r: HabitRow): Habit {
     battle_cooldown_end: null,
     battle_today: r.battle_today ?? { good: 0, bad: 0, entries: [] },
     battle_history: (r.battle_history as Record<string, BattleDayData>) ?? {},
+    category: (r as Record<string, unknown>).category as HabitCategory ?? "overig",
+    flexibleGoal: (r as Record<string, unknown>).flexible_goal as boolean ?? true,
   };
 }
 

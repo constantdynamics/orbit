@@ -9,6 +9,26 @@ const POMODORO_WORK = 25;
 const POMODORO_BREAK = 5;
 const POMODORO_LONG_BREAK = 15;
 
+const BREAK_SUGGESTIONS = [
+  "🧘 Doe 5 diepe ademhalingen",
+  "🙆 Rek je armen en schouders uit",
+  "👀 Kijk 20 seconden naar iets op 6m afstand (20-20-20 regel)",
+  "🚶 Loop even naar buiten voor frisse lucht",
+  "💧 Drink een glas water",
+  "🎵 Luister naar een rustig nummer",
+  "🙂 Doe een korte body scan",
+  "🌿 Kijk even naar buiten",
+  "✋ Schud je handen en polsen los",
+  "🫁 Buikademhaling: 4 tellen in, 7 tellen vast, 8 tellen uit",
+  "🧠 Sluit je ogen en denk aan iets positiefs",
+  "💪 Doe 10 squats of stretches",
+];
+
+function pickRandomSuggestions(count: number): string[] {
+  const shuffled = [...BREAK_SUGGESTIONS].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, count);
+}
+
 type TimerSession = {
   id: string;
   duration: number;
@@ -41,7 +61,11 @@ export default function TimerPanel({ active, tasks }: Props) {
   const [sessions, setSessions] = useState<TimerSession[]>([]);
   const [showStats, setShowStats] = useState(false);
 
+  const [breakSuggestions, setBreakSuggestions] = useState<string[]>([]);
+
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const isBreakPhase = pomodoroMode && (pomodoroPhase === "break" || pomodoroPhase === "longbreak");
 
   const clearTimer = useCallback(() => {
     if (intervalRef.current) {
@@ -62,6 +86,7 @@ export default function TimerPanel({ active, tasks }: Props) {
     setRunning(false);
     setPomodoroMode(false);
     setLabel("Focus tijd");
+    setBreakSuggestions([]);
   }
 
   function startPomodoro() {
@@ -76,6 +101,7 @@ export default function TimerPanel({ active, tasks }: Props) {
     setRunning(false);
     setLabel("Pomodoro - Focus");
     setContext(`25 min focus, dan 5 min pauze. ${linkedTask ? `Taak: ${linkedTask.title}` : "Selecteer optioneel een taak."}`);
+    setBreakSuggestions([]);
   }
 
   const handleTimerEnd = useCallback(() => {
@@ -104,6 +130,7 @@ export default function TimerPanel({ active, tasks }: Props) {
           setSelectedMinutes(mins);
           setLabel("Pomodoro - Lange pauze");
           setContext(`Goed gedaan! ${newCount} sessies voltooid. Neem ${mins} min pauze.`);
+          setBreakSuggestions(pickRandomSuggestions(3));
         } else {
           setPomodoroPhase("break");
           const mins = POMODORO_BREAK;
@@ -112,6 +139,7 @@ export default function TimerPanel({ active, tasks }: Props) {
           setSelectedMinutes(mins);
           setLabel("Pomodoro - Pauze");
           setContext(`Sessie ${newCount} voltooid! Neem ${mins} min pauze.`);
+          setBreakSuggestions(pickRandomSuggestions(2));
         }
       } else {
         setPomodoroPhase("work");
@@ -121,10 +149,12 @@ export default function TimerPanel({ active, tasks }: Props) {
         setSelectedMinutes(mins);
         setLabel("Pomodoro - Focus");
         setContext("Pauze voorbij! Klaar voor de volgende focus sessie?");
+        setBreakSuggestions([]);
       }
     } else {
       setLabel("Tijd is om!");
       setContext("Goed gedaan! Klaar voor de volgende activiteit?");
+      setBreakSuggestions([]);
     }
   }, [clearTimer, selectedMinutes, linkedTask, pomodoroMode, pomodoroPhase, pomodoroCount]);
 
@@ -161,6 +191,7 @@ export default function TimerPanel({ active, tasks }: Props) {
       setLabel("Focus tijd");
     }
     setContext("Timer gereset. Klaar wanneer jij dat bent.");
+    setBreakSuggestions([]);
   }
 
   const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
@@ -257,7 +288,7 @@ export default function TimerPanel({ active, tasks }: Props) {
                 <h4>Recente sessies</h4>
                 {sessions.slice(-5).reverse().map((s) => (
                   <div key={s.id} className={styles.sessionItem}>
-                    <span>{s.mode === "focus" ? "\u{1F3AF}" : "\u2615"}</span>
+                    <span>{"\u{1F3AF}"}</span>
                     <span>{s.duration} min</span>
                     {s.taskName && <span className={styles.sessionTask}>{s.taskName}</span>}
                     <span className={styles.sessionTime}>
@@ -313,6 +344,16 @@ export default function TimerPanel({ active, tasks }: Props) {
             )}
 
             <div className={styles.timerContext}>{context}</div>
+
+            {isBreakPhase && breakSuggestions.length > 0 && (
+              <div className={styles.breakSuggestions}>
+                {breakSuggestions.map((suggestion, index) => (
+                  <div key={index} className={styles.breakSuggestion}>
+                    {suggestion}
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

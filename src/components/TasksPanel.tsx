@@ -269,6 +269,8 @@ function TaskForm({
         subtasks: [],
         order_index: prev.length,
         created_at: new Date().toISOString(),
+        estimatedMinutes: null,
+        linkedHabitId: null,
       },
     ]);
     setSubtaskInput("");
@@ -293,6 +295,8 @@ function TaskForm({
       subtasks,
       order_index: task?.order_index || 0,
       created_at: task?.created_at || new Date().toISOString(),
+      estimatedMinutes: task?.estimatedMinutes || null,
+      linkedHabitId: task?.linkedHabitId || null,
     });
   }
 

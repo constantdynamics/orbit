@@ -49,6 +49,18 @@ export type BattlePreset = {
   icon: string;
 };
 
+// Habit categories (#17)
+export type HabitCategory = "sport" | "mentaal" | "gezondheid" | "productiviteit" | "sociaal" | "overig";
+
+export const habitCategories: Record<HabitCategory, { label: string; icon: string }> = {
+  sport: { label: "Sport", icon: "\u{1F3CB}" },
+  mentaal: { label: "Mentaal", icon: "\u{1F9E0}" },
+  gezondheid: { label: "Gezondheid", icon: "\u{1F48A}" },
+  productiviteit: { label: "Productiviteit", icon: "\u{1F4CB}" },
+  sociaal: { label: "Sociaal", icon: "\u{1F91D}" },
+  overig: { label: "Overig", icon: "\u{1F4CC}" },
+};
+
 export type Habit = {
   id: string;
   name: string;
@@ -71,6 +83,10 @@ export type Habit = {
   battle_cooldown_end: number | null;
   battle_today: BattleDayData;
   battle_history: Record<string, BattleDayData>;
+  // Habit category (#17)
+  category: HabitCategory;
+  // Flexible weekly goal (#24)
+  flexibleGoal: boolean;
 };
 
 export const MILESTONE_THRESHOLDS = [7, 14, 30, 60, 100, 200, 365];
@@ -209,6 +225,27 @@ export function calculateBattleStreak(history: Record<string, BattleDayData>): n
   return streak;
 }
 
+// Daily reset logic (#16)
+export function resetBattleDayIfNeeded(habit: Habit): Habit {
+  const today = new Date().toISOString().split("T")[0];
+  const entries = habit.battle_today.entries;
+  if (entries.length === 0) return habit;
+
+  const lastEntry = entries[entries.length - 1];
+  const lastDate = new Date(lastEntry.timestamp).toISOString().split("T")[0];
+
+  if (lastDate !== today) {
+    const newHistory = { ...habit.battle_history, [lastDate]: habit.battle_today };
+    return {
+      ...habit,
+      battle_history: newHistory,
+      battle_today: emptyBattleDay(),
+    };
+  }
+
+  return habit;
+}
+
 // Empty battle day
 function emptyBattleDay(): BattleDayData {
   return { good: 0, bad: 0, entries: [] };
@@ -234,6 +271,8 @@ function makeDefaultHabit(overrides: Partial<Habit> & { name: string; icon: stri
     battle_cooldown_end: null,
     battle_today: emptyBattleDay(),
     battle_history: {},
+    category: "overig",
+    flexibleGoal: true,
     ...overrides,
   };
 }
@@ -250,6 +289,7 @@ export const defaultHabits: Habit[] = [
     milestones_reached: [7],
     streak_history: [3, 7, 5, 10, 14, 8, 2, 6],
     personal_record: 14,
+    category: "sport",
   }),
   makeDefaultHabit({
     name: "Lezen",
@@ -261,6 +301,7 @@ export const defaultHabits: Habit[] = [
     reminder_time: "21:00",
     streak_history: [2, 4, 3, 7, 1],
     personal_record: 7,
+    category: "mentaal",
   }),
   makeDefaultHabit({
     name: "Meditatie",
@@ -272,6 +313,7 @@ export const defaultHabits: Habit[] = [
     scheduled_time: "07:00",
     streak_history: [1, 2, 5],
     personal_record: 5,
+    category: "mentaal",
   }),
   makeDefaultHabit({
     name: "Water drinken",
@@ -284,6 +326,7 @@ export const defaultHabits: Habit[] = [
     milestones_reached: [7],
     streak_history: [4, 7, 3, 6, 10, 2],
     personal_record: 10,
+    category: "gezondheid",
   }),
   // Battle mode habits (from HabitBattle concept)
   makeDefaultHabit({
@@ -299,6 +342,7 @@ export const defaultHabits: Habit[] = [
       [new Date(Date.now() - 172800000).toISOString().split("T")[0]]: { good: 4, bad: 4, entries: [] },
     },
     streak: 2,
+    category: "gezondheid",
   }),
   makeDefaultHabit({
     name: "Focus",
@@ -312,6 +356,7 @@ export const defaultHabits: Habit[] = [
       [new Date(Date.now() - 86400000).toISOString().split("T")[0]]: { good: 7, bad: 2, entries: [] },
     },
     streak: 3,
+    category: "productiviteit",
   }),
 ];
 

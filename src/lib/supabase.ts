@@ -31,6 +31,9 @@ export type HabitRow = {
   battle_cooldown_minutes: number;
   battle_today: BattleDayRow;
   battle_history: Record<string, BattleDayRow>;
+  // Category & flexible goal
+  category: string;
+  flexible_goal: boolean;
 };
 
 export type BattleDayRow = {
@@ -139,6 +142,9 @@ export type TimerSessionRow = {
     battle_cooldown_minutes int default 10,
     battle_today jsonb default '{"good":0,"bad":0,"entries":[]}',
     battle_history jsonb default '{}',
+    -- Category & flexible goal
+    category text default 'overig',
+    flexible_goal boolean default true,
     user_id uuid references auth.users(id),
     created_at timestamptz default now()
   );
@@ -261,4 +267,6 @@ export type TimerSessionRow = {
   -- alter table habits add column if not exists battle_cooldown_minutes int default 10;
   -- alter table habits add column if not exists battle_today jsonb default '{"good":0,"bad":0,"entries":[]}';
   -- alter table habits add column if not exists battle_history jsonb default '{}';
+  -- alter table habits add column if not exists category text default 'overig';
+  -- alter table habits add column if not exists flexible_goal boolean default true;
 */

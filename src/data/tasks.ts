@@ -14,6 +14,8 @@ export type Task = {
   subtasks: Task[];
   order_index: number;
   created_at: string;
+  estimatedMinutes: number | null;
+  linkedHabitId: string | null;
 };
 
 let _taskId = 0;
@@ -59,6 +61,8 @@ export const defaultTasks: Task[] = [
         subtasks: [],
         order_index: 0,
         created_at: new Date().toISOString(),
+        estimatedMinutes: 15,
+        linkedHabitId: null,
       },
       {
         id: genTaskId(),
@@ -73,10 +77,14 @@ export const defaultTasks: Task[] = [
         subtasks: [],
         order_index: 1,
         created_at: new Date().toISOString(),
+        estimatedMinutes: 10,
+        linkedHabitId: null,
       },
     ],
     order_index: 0,
     created_at: new Date().toISOString(),
+    estimatedMinutes: 30,
+    linkedHabitId: null,
   },
   {
     id: genTaskId(),
@@ -91,6 +99,8 @@ export const defaultTasks: Task[] = [
     subtasks: [],
     order_index: 1,
     created_at: new Date().toISOString(),
+    estimatedMinutes: 60,
+    linkedHabitId: null,
   },
   {
     id: genTaskId(),
@@ -105,6 +115,8 @@ export const defaultTasks: Task[] = [
     subtasks: [],
     order_index: 2,
     created_at: new Date().toISOString(),
+    estimatedMinutes: 45,
+    linkedHabitId: null,
   },
   {
     id: genTaskId(),
@@ -119,5 +131,7 @@ export const defaultTasks: Task[] = [
     subtasks: [],
     order_index: 3,
     created_at: new Date().toISOString(),
+    estimatedMinutes: 20,
+    linkedHabitId: null,
   },
 ];

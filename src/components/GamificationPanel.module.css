@@ -273,3 +273,93 @@
   cursor: pointer;
 }
 .saveBtn:hover { transform: scale(1.02); }
+
+/* Daily challenge (#72) */
+.dailyChallenge {
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+.dailyChallenge .card {
+  border: 1px solid rgba(245,158,11,0.25);
+  background: rgba(245,158,11,0.04);
+}
+.dailyChallenge .card:hover {
+  border-color: rgba(245,158,11,0.4);
+}
+.dailyChallenge .cardIcon {
+  background: rgba(245,158,11,0.15);
+}
+.dailyBadge {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #f59e0b;
+}
+
+/* Boss battle template button (#75) */
+.templateBtn {
+  padding: 6px 14px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 16px;
+  color: var(--text2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.templateBtn:hover {
+  background: rgba(255,255,255,0.10);
+  border-color: rgba(255,255,255,0.20);
+  transform: scale(1.05);
+}
+
+/* Template overlay (#75) */
+.templateOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 200;
+}
+.templateList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.templateItem {
+  padding: 14px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.templateItem:hover {
+  border-color: rgba(255,101,132,0.4);
+  background: rgba(255,101,132,0.06);
+}
+.templateSteps {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.templateSteps .bossStep {
+  pointer-events: none;
+  font-size: 12px;
+  color: var(--text3);
+  padding: 4px 10px;
+}
+.templateSteps .stepCheck {
+  width: 16px;
+  height: 16px;
+  border-width: 1.5px;
+}
