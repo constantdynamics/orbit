@@ -606,3 +606,279 @@
   color: var(--text3);
   cursor: pointer;
 }
+
+/* ═══ Battle Mode (from HabitBattle) ═══ */
+
+.battleCard {
+  border-left: 3px solid;
+}
+
+.battleQuestion {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.battleScore {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.battleGood {
+  font-size: 28px;
+  font-weight: 800;
+  color: #22c55e;
+  min-width: 40px;
+  text-align: center;
+}
+.battleVs {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text3);
+  text-transform: uppercase;
+}
+.battleBad {
+  font-size: 28px;
+  font-weight: 800;
+  color: #ef4444;
+  min-width: 40px;
+  text-align: center;
+}
+
+.battleBalance {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  display: inline-block;
+}
+.battleBalanceWrap {
+  text-align: center;
+  margin-bottom: 12px;
+}
+.balancePositive {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+}
+.balanceNegative {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}
+.balanceNeutral {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbbf24;
+}
+
+.battleProgressBar {
+  height: 8px;
+  background: var(--surface2);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  position: relative;
+}
+.battleProgressFill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.5s ease-out, background-color 0.3s;
+}
+
+.battleActions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.battleYesBtn, .battleNoBtn {
+  flex: 1;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  font-size: 22px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.battleYesBtn {
+  background: rgba(34, 197, 94, 0.2);
+  color: #22c55e;
+}
+.battleYesBtn:hover { background: rgba(34, 197, 94, 0.35); transform: scale(1.03); }
+.battleYesBtn:active { transform: scale(0.97); }
+.battleNoBtn {
+  background: rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+}
+.battleNoBtn:hover { background: rgba(239, 68, 68, 0.35); transform: scale(1.03); }
+.battleNoBtn:active { transform: scale(0.97); }
+.battleBtnDisabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.battleCooldown {
+  text-align: center;
+  padding: 10px;
+  background: var(--surface2);
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.cooldownIcon { font-size: 16px; margin-right: 6px; }
+.cooldownText {
+  font-size: 12px;
+  color: var(--text3);
+}
+.cooldownTimer {
+  font-size: 18px;
+  font-weight: 700;
+  font-family: monospace;
+  color: var(--text);
+  margin-left: 6px;
+}
+
+.battleComparison {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.battleCompDay {
+  flex: 1;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface2);
+  text-align: center;
+}
+.battleCompLabel {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text3);
+  margin-bottom: 4px;
+}
+.battleCompValue {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.battleWeekGrid {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+}
+.battleWeekDay {
+  flex: 1;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: white;
+  min-width: 0;
+}
+
+/* Battle burst animation */
+.battleBurst {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 32px;
+  font-weight: 900;
+  pointer-events: none;
+  z-index: 20;
+  animation: burstIn 0.5s ease-out forwards;
+}
+@keyframes burstIn {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.5); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.5); }
+}
+
+/* Preset picker modal */
+.presetCategories {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.presetCategory {
+  margin-bottom: 14px;
+}
+.presetCategoryTitle {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text3);
+  margin-bottom: 6px;
+}
+.presetList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.presetChip {
+  padding: 6px 12px;
+  background: var(--surface2);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 16px;
+  font-size: 12px;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.presetChip:hover {
+  background: rgba(108, 99, 255, 0.15);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Battle mode toggle in form */
+.battleToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.battleToggleLabel {
+  font-size: 13px;
+  color: var(--text2);
+}
+.battleToggleSwitch {
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: rgba(255,255,255,0.1);
+  position: relative;
+  transition: background 0.2s;
+}
+.battleToggleSwitch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.2s;
+}
+.battleToggleActive {
+  background: var(--accent);
+}
+.battleToggleActive::after {
+  transform: translateX(18px);
+}
