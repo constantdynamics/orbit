@@ -1,26 +1,26 @@
 "use client";
 
-import styles from "./Header.module.css";
+import { useSyncStatus } from "@/store/hooks";
+
+const LABELS: Record<string, string> = {
+  local: "Lokaal",
+  syncing: "Synct…",
+  synced: "Gesynct",
+  offline: "Offline",
+};
 
 export default function Header() {
+  const status = useSyncStatus();
   return (
-    <div className={styles.header}>
-      <div className={styles.headerLeft}>
-        <div className={styles.orbitLogo}>O</div>
-        <div className={styles.headerTitle}>
-          <h1>Orbit</h1>
-          <span>Online</span>
-        </div>
+    <header className="header">
+      <div className="brand">
+        <span className="brandDot" />
+        Orbit
       </div>
-      <div className={styles.headerActions}>
-        <button
-          className={styles.headerBtn}
-          title="Profiel"
-          onClick={() => alert("Profiel instellingen komen in een volgende versie!")}
-        >
-          &#9881;
-        </button>
-      </div>
-    </div>
+      <span className={`syncPill ${status}`}>
+        <span className="led" />
+        {LABELS[status] ?? "Lokaal"}
+      </span>
+    </header>
   );
 }
