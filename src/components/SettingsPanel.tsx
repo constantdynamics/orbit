@@ -6,6 +6,7 @@ import type { ThemeMode } from "@/domain/types";
 import { accentPresets, useTheme } from "@/lib/ThemeContext";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/notifications";
 import { isCloudConfigured } from "@/lib/sync/manager";
+import { createPairingCode, linkEmail, redeemPairingCode, signInWithEmail, signOutCloud } from "@/lib/sync";
 import { actions } from "@/store/actions";
 import { useStore, useSyncStatus } from "@/store/hooks";
 import { store } from "@/store/instance";
@@ -90,15 +91,7 @@ export default function SettingsPanel() {
       </div>
 
       {/* Sync */}
-      <div className="card stack">
-        <span className="sectionTitle">Apparaten & sync</span>
-        <p className="muted">Status: <strong>{syncStatus === "synced" ? "Gesynct" : syncStatus === "offline" ? "Offline" : syncStatus === "syncing" ? "Synct…" : "Lokaal"}</strong></p>
-        {isCloudConfigured() ? (
-          <p className="muted3">Cloud-opslag actief. Koppel een ander apparaat met een koppelcode of e-mail (hieronder).</p>
-        ) : (
-          <p className="muted3">Lokale opslag is actief en werkt offline. Na deploy met Supabase verschijnen hier koppelcode + e-mail-login om laptop en mobiel te synchroniseren.</p>
-        )}
-      </div>
+      <SyncSection status={syncStatus} />
 
       {/* Context */}
       <div className="card stack">
@@ -129,7 +122,64 @@ export default function SettingsPanel() {
         <button className="btn btnDanger" onClick={() => { if (confirm("Alles resetten naar standaard?")) actions.resetAll(); }}>Reset alles</button>
       </div>
 
-      <p className="muted3" style={{ textAlign: "center" }}>Orbit · lokaal-first, jouw data blijft van jou.</p>
+      <p className="muted3" style={{ textAlign: "center" }}>Orbit · jouw data, jouw apparaten.</p>
+    </div>
+  );
+}
+
+function statusLabel(s: string) {
+  return s === "synced" ? "Gesynct" : s === "offline" ? "Offline" : s === "syncing" ? "Synct…" : "Lokaal";
+}
+
+function SyncSection({ status }: { status: string }) {
+  const configured = isCloudConfigured();
+  const [code, setCode] = useState<string | null>(null);
+  const [enterCode, setEnterCode] = useState("");
+  const [email, setEmail] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<void>, ok: string) => {
+    setMsg(null);
+    try {
+      await fn();
+      if (ok) setMsg(ok);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Er ging iets mis");
+    }
+  };
+
+  return (
+    <div className="card stack">
+      <span className="sectionTitle">Apparaten & sync</span>
+      <p className="muted">Status: <strong>{statusLabel(status)}</strong></p>
+      {!configured ? (
+        <p className="muted3">Lokale opslag is actief en werkt offline. Na deploy met Supabase verschijnen hier koppelcode + e-mail-login om laptop en mobiel te synchroniseren.</p>
+      ) : (
+        <>
+          <button className="btn" onClick={() => run(async () => { const r = await createPairingCode(); setCode(r.code); }, "")}>📱 Koppel een apparaat</button>
+          {code && (
+            <div className="card tight" style={{ textAlign: "center" }}>
+              <div className="muted3">Voer deze code in op je andere apparaat (15 min geldig)</div>
+              <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: 4 }}>{code}</div>
+            </div>
+          )}
+          <div className="field"><label>Koppelcode invoeren</label>
+            <div className="rowGap">
+              <input className="input" value={enterCode} onChange={(e) => setEnterCode(e.target.value)} placeholder="ABC123" />
+              <button className="btn btnPrimary" onClick={() => run(() => redeemPairingCode(enterCode), "Gekoppeld!")}>Koppel</button>
+            </div>
+          </div>
+          <div className="field"><label>E-mail (inloggen op elk apparaat)</label>
+            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jij@voorbeeld.nl" />
+            <div className="rowGap" style={{ marginTop: 6 }}>
+              <button className="btn" onClick={() => run(() => linkEmail(email), "Check je inbox om te bevestigen")}>Koppel e-mail</button>
+              <button className="btn" onClick={() => run(() => signInWithEmail(email), "Magic link verstuurd")}>Login-link</button>
+            </div>
+          </div>
+          <button className="btn btnDanger" onClick={() => run(() => signOutCloud(), "Uitgelogd")}>Uitloggen</button>
+        </>
+      )}
+      {msg && <p className="muted3">{msg}</p>}
     </div>
   );
 }
