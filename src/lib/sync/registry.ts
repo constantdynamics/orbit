@@ -1,6 +1,6 @@
 import type {
   AppState, BossBattle, Challenge, DailyChallengeProgress, EngineWeights,
-  Habit, HistoryEvent, PlannedActivity, Settings, Task, TimerSession,
+  Habit, HistoryEvent, PlannedActivity, Settings, Task, TimerSession, WeekPlannerState,
 } from "@/domain/types";
 
 export type EntityKey =
@@ -25,6 +25,7 @@ export type SettingsBlob = {
   settings: Settings;
   engineWeights: EngineWeights;
   dailyChallengeProgress: DailyChallengeProgress | null;
+  weekPlanner?: WeekPlannerState;
 };
 
 export function extractRows(state: AppState, key: EntityKey): Row[] {
@@ -39,7 +40,12 @@ export function extractRows(state: AppState, key: EntityKey): Row[] {
     case "space_settings":
       return [{
         id: SETTINGS_ROW_ID,
-        data: { settings: state.settings, engineWeights: state.engineWeights, dailyChallengeProgress: state.dailyChallengeProgress } as SettingsBlob,
+        data: {
+          settings: state.settings,
+          engineWeights: state.engineWeights,
+          dailyChallengeProgress: state.dailyChallengeProgress,
+          weekPlanner: state.weekPlanner,
+        } as SettingsBlob,
       }];
   }
 }
@@ -65,6 +71,7 @@ export function applyUpsert(state: AppState, key: EntityKey, data: unknown): App
         settings: blob.settings ?? state.settings,
         engineWeights: blob.engineWeights ?? state.engineWeights,
         dailyChallengeProgress: blob.dailyChallengeProgress ?? state.dailyChallengeProgress,
+        weekPlanner: blob.weekPlanner ?? state.weekPlanner,
       };
     }
   }

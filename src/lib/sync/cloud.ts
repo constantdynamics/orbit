@@ -112,6 +112,7 @@ async function loadAll(supabase: SupabaseClient, sid: string): Promise<Partial<A
     const blob = (settingsRow as { data: SettingsBlob }).data;
     if (blob.settings) patch.settings = blob.settings;
     if (blob.engineWeights) patch.engineWeights = blob.engineWeights;
+    if (blob.weekPlanner) patch.weekPlanner = blob.weekPlanner;
     patch.dailyChallengeProgress = blob.dailyChallengeProgress ?? null;
   }
   return patch;
@@ -184,7 +185,12 @@ function enqueueDiff(prev: AppState, next: AppState) {
       for (const id of prevRows.keys()) if (!nextIds.has(id)) enqueue({ key, id, removed: true });
     }
   }
-  if (prev.settings !== next.settings || prev.engineWeights !== next.engineWeights || prev.dailyChallengeProgress !== next.dailyChallengeProgress) {
+  if (
+    prev.settings !== next.settings ||
+    prev.engineWeights !== next.engineWeights ||
+    prev.dailyChallengeProgress !== next.dailyChallengeProgress ||
+    prev.weekPlanner !== next.weekPlanner
+  ) {
     enqueue({ key: "space_settings", id: SETTINGS_ROW_ID, data: extractRows(next, "space_settings")[0].data, removed: false });
   }
 }

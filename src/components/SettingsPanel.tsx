@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { todayKey } from "@/domain/time";
 import type { ThemeMode } from "@/domain/types";
+import { ALL_TABS } from "@/components/NavTabs";
 import { accentPresets, useTheme } from "@/lib/ThemeContext";
 import { getNotificationPermission, requestNotificationPermission } from "@/lib/notifications";
 import { isCloudConfigured } from "@/lib/sync/manager";
@@ -65,6 +66,12 @@ export default function SettingsPanel() {
     setNotifPerm(getNotificationPermission());
   };
 
+  const hiddenTabs = settings.hiddenTabs ?? [];
+  const toggleTab = (id: string, show: boolean) => {
+    const next = show ? hiddenTabs.filter((t) => t !== id) : Array.from(new Set([...hiddenTabs, id]));
+    actions.updateSettings({ hiddenTabs: next });
+  };
+
   return (
     <div className="panel">
       {/* Theme */}
@@ -88,6 +95,21 @@ export default function SettingsPanel() {
           <span>Compacte weergave</span>
           <input type="checkbox" checked={theme.compactView} onChange={theme.toggleCompactView} />
         </label>
+      </div>
+
+      {/* Tabs */}
+      <div className="card stack">
+        <span className="sectionTitle">Tabbladen</span>
+        <p className="muted3">Kies welke tabbladen onderin verschijnen.</p>
+        {ALL_TABS.map((t) => {
+          const shown = Boolean(t.lockedVisible) || !hiddenTabs.includes(t.id);
+          return (
+            <label key={t.id} className="rowBetween" style={{ cursor: t.lockedVisible ? "default" : "pointer", opacity: t.lockedVisible ? 0.55 : 1 }}>
+              <span>{t.icon} {t.label}</span>
+              <input type="checkbox" checked={shown} disabled={t.lockedVisible} onChange={(e) => toggleTab(t.id, e.target.checked)} />
+            </label>
+          );
+        })}
       </div>
 
       {/* Sync */}
@@ -119,6 +141,7 @@ export default function SettingsPanel() {
         </div>
         <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
         <button className="btn btnGhost" onClick={() => actions.resetWeights()}>↺ Reset suggestie-voorkeuren</button>
+        <button className="btn btnGhost" onClick={() => { if (confirm("Alle DEMO-items uit alle tabbladen verwijderen?")) actions.clearDemoData(); }}>🧹 Wis demo-data</button>
         <button className="btn btnDanger" onClick={() => { if (confirm("Alles resetten naar standaard?")) actions.resetAll(); }}>Reset alles</button>
       </div>
 

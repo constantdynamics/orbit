@@ -5,7 +5,8 @@ import { makeTask } from "@/domain/tasks";
 import { deriveTimeOfDay } from "@/domain/time";
 import type {
   AppState, BossBattle, Challenge, EnergyLevel, Habit, HistoryEvent, HistoryEventType,
-  Mood, PlannedActivity, Settings, Suggestion, SuggestionKind, Task, ThemePrefs, TimerSession, WeekPlan,
+  Mood, PlannedActivity, Settings, Suggestion, SuggestionKind, Task, ThemePrefs, TimerSession,
+  WeekBlock, WeekCategory, WeekPlan,
 } from "@/domain/types";
 import { store } from "./instance";
 
@@ -107,6 +108,42 @@ export const actions = {
     });
   },
 
+  // ---- Week planner ("De week van") ----
+  setWeekLabel(label: string) {
+    set((s) => ({ ...s, weekPlanner: { ...s.weekPlanner, label } }));
+  },
+  upsertBlock(block: WeekBlock) {
+    set((s) => {
+      const exists = s.weekPlanner.blocks.some((b) => b.id === block.id);
+      const blocks = exists
+        ? s.weekPlanner.blocks.map((b) => (b.id === block.id ? block : b))
+        : [...s.weekPlanner.blocks, block];
+      return { ...s, weekPlanner: { ...s.weekPlanner, blocks } };
+    });
+  },
+  deleteBlock(id: string) {
+    set((s) => ({ ...s, weekPlanner: { ...s.weekPlanner, blocks: s.weekPlanner.blocks.filter((b) => b.id !== id) } }));
+  },
+  upsertWeekCategory(cat: WeekCategory) {
+    set((s) => {
+      const exists = s.weekPlanner.categories.some((c) => c.id === cat.id);
+      const categories = exists
+        ? s.weekPlanner.categories.map((c) => (c.id === cat.id ? cat : c))
+        : [...s.weekPlanner.categories, cat];
+      return { ...s, weekPlanner: { ...s.weekPlanner, categories } };
+    });
+  },
+  deleteWeekCategory(id: string) {
+    set((s) => ({
+      ...s,
+      weekPlanner: {
+        ...s.weekPlanner,
+        categories: s.weekPlanner.categories.filter((c) => c.id !== id),
+        blocks: s.weekPlanner.blocks.filter((b) => b.categoryId !== id), // drop now-orphaned blocks
+      },
+    }));
+  },
+
   // ---- Timer ----
   addTimerSession(session: TimerSession) {
     set((s) => ({
@@ -170,6 +207,18 @@ export const actions = {
   },
   resetWeights() {
     set((s) => ({ ...s, engineWeights: { ...seedState().engineWeights } }));
+  },
+  // Remove every seeded "DEMO:" item across the app, in one shot.
+  clearDemoData() {
+    const isDemo = (t: string) => t.trim().toUpperCase().startsWith("DEMO:");
+    set((s) => ({
+      ...s,
+      tasks: s.tasks.filter((t) => !isDemo(t.title)),
+      habits: s.habits.filter((h) => !isDemo(h.name)),
+      challenges: s.challenges.filter((c) => !isDemo(c.title)),
+      bossBattles: s.bossBattles.filter((b) => !isDemo(b.title)),
+      weekPlanner: { ...s.weekPlanner, blocks: s.weekPlanner.blocks.filter((b) => !b.demo && !isDemo(b.title)) },
+    }));
   },
   resetAll() {
     set(() => ({ ...seedState(), hydrated: true, syncStatus: store.getState().syncStatus }));

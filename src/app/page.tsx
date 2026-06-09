@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { ThemeApplier } from "@/lib/ThemeContext";
-import { useHydrated } from "@/store/hooks";
+import { useHydrated, useStore } from "@/store/hooks";
 import { StoreProvider } from "@/store/StoreProvider";
 import Header from "@/components/Header";
-import NavTabs, { type TabId } from "@/components/NavTabs";
+import NavTabs, { type TabId, visibleTabs } from "@/components/NavTabs";
 import NuPanel from "@/components/NuPanel";
+import WeekPlannerPanel from "@/components/WeekPlannerPanel";
 import PlanningPanel from "@/components/PlanningPanel";
 import TasksPanel from "@/components/TasksPanel";
 import HabitsPanel from "@/components/HabitsPanel";
@@ -29,11 +30,16 @@ function Shell() {
   const [tab, setTab] = useState<TabId>("nu");
   const [primed, setPrimed] = useState<PrimedTimer | null>(null);
   const hydrated = useHydrated();
+  const hidden = useStore((s) => s.settings.hiddenTabs) ?? [];
 
   const startTimer = (p: PrimedTimer) => {
     setPrimed(p);
     setTab("timer");
   };
+
+  // If the active tab gets hidden, fall back to the first visible one.
+  const visible = visibleTabs(hidden);
+  const active: TabId = visible.includes(tab) ? tab : (visible[0] ?? "instellingen");
 
   return (
     <div className="app">
@@ -41,25 +47,27 @@ function Shell() {
       <main className="appMain">
         {!hydrated ? (
           <BootSkeleton />
-        ) : tab === "nu" ? (
+        ) : active === "nu" ? (
           <NuPanel onNavigate={setTab} onStartTimer={startTimer} />
-        ) : tab === "planning" ? (
+        ) : active === "week" ? (
+          <WeekPlannerPanel />
+        ) : active === "planning" ? (
           <PlanningPanel />
-        ) : tab === "taken" ? (
+        ) : active === "taken" ? (
           <TasksPanel />
-        ) : tab === "gewoontes" ? (
+        ) : active === "gewoontes" ? (
           <HabitsPanel />
-        ) : tab === "timer" ? (
+        ) : active === "timer" ? (
           <TimerPanel primed={primed} onConsumed={() => setPrimed(null)} />
-        ) : tab === "inzichten" ? (
+        ) : active === "inzichten" ? (
           <InsightsPanel />
-        ) : tab === "gamification" ? (
+        ) : active === "gamification" ? (
           <GamificationPanel />
         ) : (
           <SettingsPanel />
         )}
       </main>
-      <NavTabs active={tab} onChange={setTab} />
+      <NavTabs active={active} onChange={setTab} />
     </div>
   );
 }

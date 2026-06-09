@@ -98,6 +98,35 @@ export type PlannedActivity = {
 
 export type WeekPlan = { id: string; weekLabel: string; activities: PlannedActivity[]; createdAt: string };
 
+// ---- Week planner ("De week van") ----
+// A recurring "template week" laid out as a visual grid. Blocks repeat by day-of-week.
+export type WeekSummaryMode = "none" | "hours" | "day";
+export type WeekCategory = {
+  id: string;
+  name: string;
+  color: string; // hex
+  icon: string;
+  summary: WeekSummaryMode; // how it surfaces in the top badges
+};
+export type WeekBlock = {
+  id: string;
+  day: number; // 0=ma .. 6=zo
+  start: string; // "HH:mm"
+  end: string; // "HH:mm"
+  title: string;
+  categoryId: string;
+  icon: string;
+  color: string | null; // optional per-block override of the category color
+  allDay: boolean;
+  recurring: boolean;
+  demo: boolean;
+};
+export type WeekPlannerState = {
+  label: string;
+  blocks: WeekBlock[];
+  categories: WeekCategory[];
+};
+
 // ---- Timer ----
 export type TimerMode = "focus" | "pomodoro" | "break";
 export type TimerSession = {
@@ -214,6 +243,7 @@ export type Settings = {
   notificationsEnabled: boolean;
   theme: ThemePrefs;
   onboarded: boolean;
+  hiddenTabs: string[]; // TabIds the user has switched off in the bottom nav
 };
 
 // ---- App state ----
@@ -225,6 +255,7 @@ export type AppState = {
   tasks: Task[];
   habits: Habit[];
   weekPlan: WeekPlan | null;
+  weekPlanner: WeekPlannerState;
   timerSessions: TimerSession[];
   challenges: Challenge[];
   bossBattles: BossBattle[];
