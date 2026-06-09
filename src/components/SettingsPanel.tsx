@@ -1,307 +1,135 @@
 "use client";
 
-import { useTheme, accentPresets } from "@/lib/ThemeContext";
-import type { ThemeMode } from "@/lib/ThemeContext";
-import styles from "./SettingsPanel.module.css";
+import { useRef, useState } from "react";
+import { todayKey } from "@/domain/time";
+import type { ThemeMode } from "@/domain/types";
+import { accentPresets, useTheme } from "@/lib/ThemeContext";
+import { getNotificationPermission, requestNotificationPermission } from "@/lib/notifications";
+import { isCloudConfigured } from "@/lib/sync/manager";
+import { actions } from "@/store/actions";
+import { useStore, useSyncStatus } from "@/store/hooks";
+import { store } from "@/store/instance";
 
-type Props = { active: boolean };
-
-const modeOptions: { value: ThemeMode; label: string }[] = [
-  { value: "dark", label: "Donker" },
-  { value: "light", label: "Licht" },
-  { value: "auto", label: "Auto" },
+const MODES: { v: ThemeMode; label: string }[] = [
+  { v: "dark", label: "Donker" },
+  { v: "light", label: "Licht" },
+  { v: "auto", label: "Auto" },
 ];
 
-function modeDescription(mode: ThemeMode, resolvedMode: "dark" | "light"): string {
-  if (mode === "auto") {
-    return resolvedMode === "dark"
-      ? "Volgt systeeminstelling (donker)"
-      : "Volgt systeeminstelling (licht)";
-  }
-  return mode === "dark" ? "Donker thema actief" : "Licht thema actief";
-}
+export default function SettingsPanel() {
+  const theme = useTheme();
+  const settings = useStore((s) => s.settings);
+  const syncStatus = useSyncStatus();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [notifPerm, setNotifPerm] = useState<string>(typeof window === "undefined" ? "unsupported" : getNotificationPermission());
 
-function exportOrbitData(): void {
-  if (typeof window === "undefined") return;
-  const data: Record<string, unknown> = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.startsWith("orbit-")) {
-      try {
-        data[key] = JSON.parse(localStorage.getItem(key)!);
-      } catch {
-        data[key] = localStorage.getItem(key);
-      }
-    }
-  }
-
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `orbit-export-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function createBackup(): void {
-  if (typeof window === "undefined") return;
-  const data: Record<string, unknown> = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.startsWith("orbit-")) {
-      try {
-        data[key] = JSON.parse(localStorage.getItem(key)!);
-      } catch {
-        data[key] = localStorage.getItem(key);
-      }
-    }
-  }
-
-  const backup = {
-    version: "2.0.0",
-    createdAt: new Date().toISOString(),
-    data,
+  const exportData = () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { hydrated, syncStatus: _s, ...data } = store.getState();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `orbit-backup-${todayKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
-  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `orbit-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
+  const importData = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        actions.importState(JSON.parse(String(reader.result)));
+      } catch {
+        /* invalid file */
+      }
+    };
+    reader.readAsText(file);
+  };
 
-function getLastAutoBackupDate(): string | null {
-  if (typeof window === "undefined") return null;
-  const saved = localStorage.getItem("orbit-last-backup");
-  return saved ?? null;
-}
+  const toggleWeather = (on: boolean) => {
+    if (on && !settings.coords && typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => actions.updateSettings({ weatherEnabled: true, coords: { lat: pos.coords.latitude, lon: pos.coords.longitude } }),
+        () => actions.updateSettings({ weatherEnabled: true }),
+      );
+    } else {
+      actions.updateSettings({ weatherEnabled: on });
+    }
+  };
 
-export default function SettingsPanel({ active }: Props) {
-  const {
-    mode,
-    resolvedMode,
-    setMode,
-    accent,
-    setAccent,
-    customAccent,
-    customAccent2,
-    setCustomAccent,
-    isCustom,
-    compactView,
-    toggleCompactView,
-  } = useTheme();
-
-  const lastBackup = getLastAutoBackupDate();
+  const enableNotifications = async () => {
+    const ok = await requestNotificationPermission();
+    actions.updateSettings({ notificationsEnabled: ok });
+    setNotifPerm(getNotificationPermission());
+  };
 
   return (
-    <div className={`${styles.panel} ${active ? styles.active : ""}`}>
-      <div className={styles.container}>
-        {/* ── Weergave ── */}
-        <div className={styles.sectionTitle}>Weergave</div>
-
-        {/* #7 — Auto dark/light theme */}
-        <div className={styles.settingCard}>
-          <div className={styles.settingRow}>
-            <div>
-              <div className={styles.settingName}>Thema modus</div>
-              <div className={styles.settingDesc}>
-                {modeDescription(mode, resolvedMode)}
-              </div>
-            </div>
-          </div>
-          <div className={styles.modeSelect}>
-            {modeOptions.map((opt) => (
-              <button
-                key={opt.value}
-                className={`${styles.modeBtn} ${mode === opt.value ? styles.modeActive : ""}`}
-                onClick={() => setMode(opt.value)}
-              >
-                {opt.label}
-              </button>
+    <div className="panel">
+      {/* Theme */}
+      <div className="card stack">
+        <span className="sectionTitle">Weergave</span>
+        <div className="chipRow">
+          {MODES.map((m) => (
+            <button key={m.v} className={`chip${theme.mode === m.v ? " active" : ""}`} onClick={() => theme.setMode(m.v)}>{m.label}</button>
+          ))}
+        </div>
+        <div className="field"><label>Accentkleur</label>
+          <div className="rowGap" style={{ flexWrap: "wrap" }}>
+            {accentPresets.map((p) => (
+              <button key={p.value} onClick={() => theme.setAccent(p.value, p.accent2)} title={p.name}
+                style={{ width: 30, height: 30, borderRadius: "50%", cursor: "pointer", background: `linear-gradient(135deg, ${p.value}, ${p.accent2})`, border: theme.accent === p.value ? "3px solid var(--text)" : "1px solid var(--border)" }} />
             ))}
+            <input type="color" value={theme.accent} onChange={(e) => theme.setCustomAccent(e.target.value, theme.accent2)} style={{ width: 30, height: 30, borderRadius: "50%", border: "none", background: "none", cursor: "pointer" }} />
           </div>
         </div>
+        <label className="rowBetween" style={{ cursor: "pointer" }}>
+          <span>Compacte weergave</span>
+          <input type="checkbox" checked={theme.compactView} onChange={theme.toggleCompactView} />
+        </label>
+      </div>
 
-        {/* #9 — Compact view toggle */}
-        <div className={styles.settingCard}>
-          <div className={styles.settingRow}>
-            <div>
-              <div className={styles.settingName}>Compacte weergave</div>
-              <div className={styles.settingDesc}>
-                {compactView
-                  ? "Compacte modus is ingeschakeld"
-                  : "Standaard weergave actief"}
-              </div>
-            </div>
-            <div className={styles.compactToggle}>
-              <button className={styles.themeToggle} onClick={toggleCompactView}>
-                <div
-                  className={`${styles.toggleTrack} ${compactView ? styles.lightTrack : ""}`}
-                >
-                  <div
-                    className={`${styles.toggleThumb} ${compactView ? styles.lightThumb : ""}`}
-                  />
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Sync */}
+      <div className="card stack">
+        <span className="sectionTitle">Apparaten & sync</span>
+        <p className="muted">Status: <strong>{syncStatus === "synced" ? "Gesynct" : syncStatus === "offline" ? "Offline" : syncStatus === "syncing" ? "Synct…" : "Lokaal"}</strong></p>
+        {isCloudConfigured() ? (
+          <p className="muted3">Cloud-opslag actief. Koppel een ander apparaat met een koppelcode of e-mail (hieronder).</p>
+        ) : (
+          <p className="muted3">Lokale opslag is actief en werkt offline. Na deploy met Supabase verschijnen hier koppelcode + e-mail-login om laptop en mobiel te synchroniseren.</p>
+        )}
+      </div>
 
-        {/* ── Accentkleur ── */}
-        <div className={styles.sectionTitle} style={{ marginTop: 20 }}>
-          Accentkleur
-        </div>
-
-        {/* Presets */}
-        <div className={styles.settingCard}>
-          <div className={styles.colorGrid}>
-            {accentPresets.map((preset) => (
-              <div
-                key={preset.value}
-                className={`${styles.colorOption} ${
-                  accent === preset.value && !isCustom ? styles.colorSelected : ""
-                }`}
-                onClick={() => setAccent(preset.value, preset.accent2)}
-              >
-                <div
-                  className={styles.colorCircle}
-                  style={{ background: preset.value }}
-                />
-                <div
-                  className={styles.colorCircleSm}
-                  style={{ background: preset.accent2 }}
-                />
-                <span>{preset.name}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* #8 — Custom color picker */}
-        <div className={styles.settingCard}>
-          <div className={styles.settingName} style={{ marginBottom: 10 }}>
-            Eigen accentkleur
-          </div>
-          <div className={styles.customColorSection}>
-            <div className={styles.colorPickerRow}>
-              <label>Primaire kleur</label>
-              <input
-                type="color"
-                className={styles.colorPicker}
-                value={customAccent || accent}
-                onChange={(e) =>
-                  setCustomAccent(e.target.value, customAccent2 || accent)
-                }
-              />
-            </div>
-            <div className={styles.colorPickerRow}>
-              <label>Secundaire kleur</label>
-              <input
-                type="color"
-                className={styles.colorPicker}
-                value={customAccent2 || accent}
-                onChange={(e) =>
-                  setCustomAccent(customAccent || accent, e.target.value)
-                }
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* ── Preview ── */}
-        <div className={styles.sectionTitle} style={{ marginTop: 20 }}>
-          Preview
-        </div>
-        <div className={styles.previewCard}>
-          <div className={styles.previewGradient}>
-            <div className={styles.previewLogo}>O</div>
-            <span>Orbit</span>
-          </div>
-          <div className={styles.previewButtons}>
-            <button className={styles.previewBtnPrimary}>Primair</button>
-            <button className={styles.previewBtnSecondary}>Secundair</button>
-          </div>
-          <div className={styles.previewBars}>
-            <div
-              className={styles.previewBar}
-              style={{ width: "80%", background: "var(--accent)" }}
-            />
-            <div
-              className={styles.previewBar}
-              style={{ width: "60%", background: "var(--accent2)" }}
-            />
-            <div
-              className={styles.previewBar}
-              style={{ width: "90%", background: "var(--accent3)" }}
-            />
-          </div>
-        </div>
-
-        {/* ── Gegevens ── */}
-        <div className={styles.sectionTitle} style={{ marginTop: 20 }}>
-          Gegevens
-        </div>
-
-        {/* #84 — Data export */}
-        <div className={styles.settingCard}>
-          <div className={styles.exportSection}>
-            <div>
-              <div className={styles.settingName}>Gegevens exporteren</div>
-              <div className={styles.settingDesc}>
-                Exporteer al je gegevens als JSON-bestand
-              </div>
-            </div>
-            <button className={styles.exportBtn} onClick={exportOrbitData}>
-              Exporteren
-            </button>
-          </div>
-        </div>
-
-        {/* #86 — Backup */}
-        <div className={styles.settingCard}>
-          <div className={styles.exportSection}>
-            <div>
-              <div className={styles.settingName}>Back-up</div>
-              <div className={styles.settingDesc}>
-                {lastBackup
-                  ? `Laatste back-up: ${new Date(lastBackup).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}`
-                  : "Nog geen back-up gemaakt"}
-              </div>
-            </div>
-            <button
-              className={styles.exportBtn}
-              onClick={() => {
-                createBackup();
-                localStorage.setItem("orbit-last-backup", new Date().toISOString());
-              }}
-            >
-              Back-up maken
-            </button>
-          </div>
-        </div>
-
-        {/* ── Over ── */}
-        <div className={styles.sectionTitle} style={{ marginTop: 20 }}>
-          Over
-        </div>
-        <div className={styles.settingCard}>
-          <div className={styles.aboutRow}>
-            <span>Versie</span>
-            <span className={styles.aboutValue}>2.0.0</span>
-          </div>
-          <div className={styles.aboutRow}>
-            <span>Ontwikkeld met</span>
-            <span className={styles.aboutValue}>Next.js + React</span>
-          </div>
+      {/* Context */}
+      <div className="card stack">
+        <span className="sectionTitle">Context</span>
+        <label className="rowBetween" style={{ cursor: "pointer" }}>
+          <span>Weer gebruiken voor suggesties</span>
+          <input type="checkbox" checked={settings.weatherEnabled} onChange={(e) => toggleWeather(e.target.checked)} />
+        </label>
+        <div className="rowBetween">
+          <span>Notificaties</span>
+          {notifPerm === "granted" ? (
+            <span className="badge" style={{ color: "#22c55e" }}>✓ aan</span>
+          ) : (
+            <button className="btn btnGhost" style={{ padding: "6px 10px", fontSize: 13 }} onClick={enableNotifications}>Inschakelen</button>
+          )}
         </div>
       </div>
+
+      {/* Data */}
+      <div className="card stack">
+        <span className="sectionTitle">Gegevens</span>
+        <div className="grid2">
+          <button className="btn" onClick={exportData}>⬇️ Exporteer</button>
+          <button className="btn" onClick={() => fileRef.current?.click()}>⬆️ Importeer</button>
+        </div>
+        <input ref={fileRef} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importData(e.target.files[0])} />
+        <button className="btn btnGhost" onClick={() => actions.resetWeights()}>↺ Reset suggestie-voorkeuren</button>
+        <button className="btn btnDanger" onClick={() => { if (confirm("Alles resetten naar standaard?")) actions.resetAll(); }}>Reset alles</button>
+      </div>
+
+      <p className="muted3" style={{ textAlign: "center" }}>Orbit · lokaal-first, jouw data blijft van jou.</p>
     </div>
   );
 }

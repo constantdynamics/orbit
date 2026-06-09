@@ -1,36 +1,33 @@
 "use client";
 
-import type { TabId } from "@/app/page";
-import styles from "./NavTabs.module.css";
+export type TabId =
+  | "nu" | "planning" | "taken" | "gewoontes" | "timer" | "inzichten" | "gamification" | "instellingen";
 
-const tabs: { id: TabId; label: string }[] = [
-  { id: "planning", label: "Planning" },
-  { id: "chat", label: "Chat" },
-  { id: "tasks", label: "Taken" },
-  { id: "habits", label: "Gewoontes" },
-  { id: "timer", label: "Timer" },
-  { id: "insights", label: "Inzichten" },
-  { id: "gamification", label: "Spel" },
-  { id: "settings", label: "Thema" },
+const TABS: { id: TabId; label: string; icon: string }[] = [
+  { id: "nu", label: "Nu", icon: "🧭" },
+  { id: "planning", label: "Planning", icon: "📅" },
+  { id: "taken", label: "Taken", icon: "✅" },
+  { id: "gewoontes", label: "Gewoontes", icon: "🔥" },
+  { id: "timer", label: "Timer", icon: "⏱️" },
+  { id: "inzichten", label: "Inzichten", icon: "📊" },
+  { id: "gamification", label: "Spel", icon: "🎮" },
+  { id: "instellingen", label: "Meer", icon: "⚙️" },
 ];
 
-type Props = {
-  activeTab: TabId;
-  onTabChange: (tab: TabId) => void;
-};
-
-export default function NavTabs({ activeTab, onTabChange }: Props) {
+export default function NavTabs({ active, onChange }: { active: TabId; onChange: (t: TabId) => void }) {
   return (
-    <div className={styles.navTabs}>
-      {tabs.map((tab) => (
-        <div
-          key={tab.id}
-          className={`${styles.navTab} ${activeTab === tab.id ? styles.active : ""}`}
-          onClick={() => onTabChange(tab.id)}
+    <nav className="nav">
+      {TABS.map((t) => (
+        <button
+          key={t.id}
+          className={`navItem${active === t.id ? " active" : ""}`}
+          onClick={() => onChange(t.id)}
+          aria-label={t.label}
         >
-          {tab.label}
-        </div>
+          <span className="ico">{t.icon}</span>
+          <span>{t.label}</span>
+        </button>
       ))}
-    </div>
+    </nav>
   );
 }
