@@ -20,6 +20,9 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null;
 export const getSpaceId = () => spaceId;
 export const getUserId = () => userId;
 
+// Orbit tables are namespaced so they can live alongside other apps in a shared project.
+const tableFor = (key: EntityKey): string => `orbit_${key}`;
+
 export async function startCloudSync(): Promise<void> {
   if (started) return;
   const supabase = getSupabase();
@@ -87,24 +90,24 @@ async function ensureSession(supabase: SupabaseClient): Promise<string> {
 }
 
 async function resolveSpace(supabase: SupabaseClient, uid: string): Promise<{ id: string; created: boolean }> {
-  const { data: members } = await supabase.from("space_members").select("space_id").eq("user_id", uid).limit(1);
+  const { data: members } = await supabase.from("orbit_space_members").select("space_id").eq("user_id", uid).limit(1);
   if (members && members.length > 0) return { id: (members[0] as { space_id: string }).space_id, created: false };
   const id = uuid();
-  await supabase.from("spaces").insert({ id, owner: uid });
-  await supabase.from("space_members").insert({ space_id: id, user_id: uid, role: "owner" });
+  await supabase.from("orbit_spaces").insert({ id, owner: uid });
+  await supabase.from("orbit_space_members").insert({ space_id: id, user_id: uid, role: "owner" });
   return { id, created: true };
 }
 
 async function loadAll(supabase: SupabaseClient, sid: string): Promise<Partial<AppState>> {
   const patch: Partial<AppState> = {};
   for (const key of COLLECTION_KEYS) {
-    let q = supabase.from(key).select("data").eq("space_id", sid);
+    let q = supabase.from(tableFor(key)).select("data").eq("space_id", sid);
     if (TOMBSTONE_KEYS.has(key)) q = q.is("deleted_at", null);
     const { data } = await q;
     const rows = ((data ?? []) as { data: unknown }[]).map((r) => r.data);
     assignCollection(patch, key, rows);
   }
-  const { data: settingsRow } = await supabase.from("space_settings").select("data").eq("space_id", sid).maybeSingle();
+  const { data: settingsRow } = await supabase.from("orbit_space_settings").select("data").eq("space_id", sid).maybeSingle();
   if (settingsRow) {
     const blob = (settingsRow as { data: SettingsBlob }).data;
     if (blob.settings) patch.settings = blob.settings;
@@ -152,13 +155,13 @@ async function flush() {
   try {
     for (const op of ops) {
       if (op.key === "space_settings") {
-        await supabase.from("space_settings").upsert({ space_id: spaceId, data: op.data, updated_at: now, updated_by: userId }, { onConflict: "space_id" });
+        await supabase.from("orbit_space_settings").upsert({ space_id: spaceId, data: op.data, updated_at: now, updated_by: userId }, { onConflict: "space_id" });
         continue;
       }
       const row: Record<string, unknown> = { id: op.id, space_id: spaceId, data: op.data, updated_at: now, updated_by: userId };
       if (TOMBSTONE_KEYS.has(op.key)) row.deleted_at = op.removed ? now : null;
       else if (op.removed) continue; // append-only: no delete
-      await supabase.from(op.key).upsert(row, { onConflict: "id" });
+      await supabase.from(tableFor(op.key)).upsert(row, { onConflict: "id" });
     }
     store.setSyncStatus("synced");
   } catch {
@@ -198,19 +201,19 @@ let channel: ReturnType<SupabaseClient["channel"]> | null = null;
 function subscribeRealtime(supabase: SupabaseClient, sid: string) {
   if (channel) supabase.removeChannel(channel);
   channel = supabase.channel(`orbit:${sid}`);
-  const tables: EntityKey[] = [...COLLECTION_KEYS, "space_settings"];
-  for (const table of tables) {
+  const keys: EntityKey[] = [...COLLECTION_KEYS, "space_settings"];
+  for (const key of keys) {
     channel.on(
       "postgres_changes" as never,
-      { event: "*", schema: "public", table, filter: `space_id=eq.${sid}` } as never,
+      { event: "*", schema: "public", table: tableFor(key), filter: `space_id=eq.${sid}` } as never,
       (payload: { eventType: string; new?: Record<string, unknown>; old?: Record<string, unknown> }) => {
         const row = payload.new ?? payload.old;
         if (!row) return;
         if (row.updated_by && row.updated_by === userId) return; // ignore our own echo
         if (payload.eventType === "DELETE" || row.deleted_at) {
-          applyRemote((s) => applyRemove(s, table, String(row.id)));
+          applyRemote((s) => applyRemove(s, key, String(row.id)));
         } else {
-          applyRemote((s) => applyUpsert(s, table, row.data));
+          applyRemote((s) => applyUpsert(s, key, row.data));
         }
       },
     );

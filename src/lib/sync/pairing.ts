@@ -14,7 +14,7 @@ export async function createPairingCode(): Promise<{ code: string; expiresAt: st
   if (!supabase || !spaceId) throw new Error("Cloud-sync is niet actief");
   const code = genCode();
   const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-  const { error } = await supabase.from("pairing_codes").insert({ code, space_id: spaceId, expires_at: expiresAt, created_by: getUserId() });
+  const { error } = await supabase.from("orbit_pairing_codes").insert({ code, space_id: spaceId, expires_at: expiresAt, created_by: getUserId() });
   if (error) throw error;
   return { code, expiresAt };
 }
@@ -22,7 +22,7 @@ export async function createPairingCode(): Promise<{ code: string; expiresAt: st
 export async function redeemPairingCode(code: string): Promise<void> {
   const supabase = getSupabase();
   if (!supabase) throw new Error("Cloud-sync is niet actief");
-  const { data, error } = await supabase.rpc("redeem_pairing_code", { code: code.trim().toUpperCase() });
+  const { data, error } = await supabase.rpc("orbit_redeem_pairing_code", { code: code.trim().toUpperCase() });
   if (error) throw error;
   if (!data) throw new Error("Ongeldige of verlopen code");
   await resyncSpace(String(data));
