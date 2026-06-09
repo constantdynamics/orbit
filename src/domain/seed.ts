@@ -3,7 +3,8 @@ import { makeHabit } from "./habits/logic";
 import { makeTask } from "./tasks";
 import { makeId } from "./ids";
 import { todayKey } from "./time";
-import type { AppState, BossBattle, Challenge, Habit, Settings, Task } from "./types";
+import { makeBlock } from "./week";
+import type { AppState, BossBattle, Challenge, Habit, Settings, Task, WeekCategory, WeekPlannerState } from "./types";
 
 export const STATE_VERSION = 1;
 
@@ -14,6 +15,7 @@ export const defaultSettings: Settings = {
   coords: null,
   notificationsEnabled: false,
   onboarded: false,
+  hiddenTabs: [],
   theme: {
     mode: "dark",
     accent: "#6c63ff",
@@ -34,7 +36,7 @@ function dateKeyAgo(days: number): string {
 export function defaultTasks(): Task[] {
   return [
     makeTask({
-      title: "E-mails beantwoorden",
+      title: "DEMO: E-mails beantwoorden",
       description: "Beantwoord alle openstaande e-mails",
       priority: "high",
       deadline: daysAgoISO(-1),
@@ -43,12 +45,12 @@ export function defaultTasks(): Task[] {
       order_index: 0,
       estimatedMinutes: 30,
       subtasks: [
-        makeTask({ title: "Werk e-mails", priority: "high", estimatedMinutes: 15, order_index: 0 }),
-        makeTask({ title: "Persoonlijke e-mails", priority: "medium", completed: true, estimatedMinutes: 10, order_index: 1 }),
+        makeTask({ title: "DEMO: Werk e-mails", priority: "high", estimatedMinutes: 15, order_index: 0 }),
+        makeTask({ title: "DEMO: Persoonlijke e-mails", priority: "medium", completed: true, estimatedMinutes: 10, order_index: 1 }),
       ],
     }),
     makeTask({
-      title: "Boodschappen doen",
+      title: "DEMO: Boodschappen doen",
       description: "Weekboodschappen bij de supermarkt",
       priority: "medium",
       deadline: daysAgoISO(-2),
@@ -58,7 +60,7 @@ export function defaultTasks(): Task[] {
       estimatedMinutes: 60,
     }),
     makeTask({
-      title: "Administratie afhandelen",
+      title: "DEMO: Administratie afhandelen",
       description: "Facturen betalen en boekhouding bijwerken",
       priority: "high",
       deadline: daysAgoISO(-3),
@@ -68,7 +70,7 @@ export function defaultTasks(): Task[] {
       estimatedMinutes: 45,
     }),
     makeTask({
-      title: "Kamer opruimen",
+      title: "DEMO: Kamer opruimen",
       priority: "low",
       completed: true,
       order_index: 3,
@@ -80,7 +82,7 @@ export function defaultTasks(): Task[] {
 export function defaultHabits(): Habit[] {
   return [
     makeHabit({
-      name: "Sporten",
+      name: "DEMO: Sporten",
       icon: "🏋️",
       color: "#6c63ff",
       streak: 12,
@@ -94,7 +96,7 @@ export function defaultHabits(): Habit[] {
       last_done: daysAgoISO(2),
     }),
     makeHabit({
-      name: "Lezen",
+      name: "DEMO: Lezen",
       icon: "📚",
       color: "#ff6584",
       streak: 5,
@@ -107,7 +109,7 @@ export function defaultHabits(): Habit[] {
       last_done: daysAgoISO(0),
     }),
     makeHabit({
-      name: "Meditatie",
+      name: "DEMO: Meditatie",
       icon: "🧘",
       color: "#43e97b",
       streak: 3,
@@ -120,7 +122,7 @@ export function defaultHabits(): Habit[] {
       last_done: daysAgoISO(1),
     }),
     makeHabit({
-      name: "Water drinken",
+      name: "DEMO: Water drinken",
       icon: "💧",
       color: "#00b4d8",
       streak: 8,
@@ -134,7 +136,7 @@ export function defaultHabits(): Habit[] {
       last_done: daysAgoISO(0),
     }),
     makeHabit({
-      name: "Goede houding",
+      name: "DEMO: Goede houding",
       icon: "🧑‍💻",
       color: "#a855f7",
       battle_mode: true,
@@ -149,7 +151,7 @@ export function defaultHabits(): Habit[] {
       category: "gezondheid",
     }),
     makeHabit({
-      name: "Focus",
+      name: "DEMO: Focus",
       icon: "🎯",
       color: "#f97316",
       battle_mode: true,
@@ -166,10 +168,10 @@ export function defaultHabits(): Habit[] {
 export function defaultChallenges(): Challenge[] {
   const now = new Date().toISOString();
   return [
-    { id: makeId("ch"), title: "8 glazen water", description: "Blijf gehydrateerd vandaag", icon: "💧", target: 8, progress: 3, deadline: null, createdAt: now, done: false },
-    { id: makeId("ch"), title: "10 min mediteren", description: "Even rust voor je hoofd", icon: "🧘", target: 1, progress: 0, deadline: null, createdAt: now, done: false },
-    { id: makeId("ch"), title: "30 min lezen", description: "Voed je geest", icon: "📚", target: 1, progress: 0, deadline: null, createdAt: now, done: false },
-    { id: makeId("ch"), title: "10.000 stappen", description: "Kom in beweging", icon: "🚶", target: 10000, progress: 4200, deadline: null, createdAt: now, done: false },
+    { id: makeId("ch"), title: "DEMO: 8 glazen water", description: "Blijf gehydrateerd vandaag", icon: "💧", target: 8, progress: 3, deadline: null, createdAt: now, done: false },
+    { id: makeId("ch"), title: "DEMO: 10 min mediteren", description: "Even rust voor je hoofd", icon: "🧘", target: 1, progress: 0, deadline: null, createdAt: now, done: false },
+    { id: makeId("ch"), title: "DEMO: 30 min lezen", description: "Voed je geest", icon: "📚", target: 1, progress: 0, deadline: null, createdAt: now, done: false },
+    { id: makeId("ch"), title: "DEMO: 10.000 stappen", description: "Kom in beweging", icon: "🚶", target: 10000, progress: 4200, deadline: null, createdAt: now, done: false },
   ];
 }
 
@@ -179,7 +181,7 @@ export function defaultBossBattles(): BossBattle[] {
   return [
     {
       id: makeId("boss"),
-      title: "Grote schoonmaak",
+      title: "DEMO: Grote schoonmaak",
       description: "Versla het huis, kamer voor kamer",
       icon: "🧹",
       steps: steps(["Keuken", "Badkamer", "Slaapkamer", "Woonkamer", "Ramen lappen"]),
@@ -187,13 +189,58 @@ export function defaultBossBattles(): BossBattle[] {
     },
     {
       id: makeId("boss"),
-      title: "Side project lanceren",
+      title: "DEMO: Side project lanceren",
       description: "Van idee naar online in stappen",
       icon: "🚀",
       steps: steps(["Idee uitwerken", "MVP bouwen", "Testen", "Online zetten", "Delen met vrienden"]),
       createdAt: now,
     },
   ];
+}
+
+// Category ids are stable so demo blocks reference them and edits survive reloads.
+const WC = { werk: "wc-werk", sport: "wc-sport", papa: "wc-papa", lunch: "wc-lunch", reis: "wc-reis", vrij: "wc-vrij" };
+
+export function defaultWeekCategories(): WeekCategory[] {
+  return [
+    { id: WC.werk, name: "Werk", color: "#7c5cff", icon: "💼", summary: "hours" },
+    { id: WC.sport, name: "Sport", color: "#22d3ee", icon: "💪", summary: "hours" },
+    { id: WC.papa, name: "Papadag", color: "#ec4899", icon: "🧸", summary: "day" },
+    { id: WC.lunch, name: "Lunch", color: "#4b3f72", icon: "🍽️", summary: "none" },
+    { id: WC.reis, name: "Reistijd", color: "#5b6472", icon: "🚗", summary: "none" },
+    { id: WC.vrij, name: "Persoonlijk", color: "#43e97b", icon: "✨", summary: "none" },
+  ];
+}
+
+export function defaultWeekPlanner(): WeekPlannerState {
+  const demo = (b: Parameters<typeof makeBlock>[0]) => makeBlock({ ...b, title: `DEMO: ${b.title}`, demo: true });
+  return {
+    label: "…naamloze week",
+    categories: defaultWeekCategories(),
+    blocks: [
+      // Werk — totaal 24 uur/week
+      demo({ day: 0, start: "09:00", end: "12:00", title: "Werk (thuis)", categoryId: WC.werk, icon: "🏠" }),
+      demo({ day: 0, start: "12:30", end: "15:30", title: "Werk (thuis)", categoryId: WC.werk, icon: "🏠" }),
+      demo({ day: 1, start: "13:00", end: "17:30", title: "Werk (kantoor)", categoryId: WC.werk, icon: "🏢" }),
+      demo({ day: 3, start: "09:00", end: "12:00", title: "Werk (kantoor)", categoryId: WC.werk, icon: "🏢" }),
+      demo({ day: 3, start: "12:30", end: "17:30", title: "Werk (kantoor)", categoryId: WC.werk, icon: "🏢" }),
+      demo({ day: 4, start: "11:30", end: "12:00", title: "Werk (thuis)", categoryId: WC.werk, icon: "🏠" }),
+      demo({ day: 4, start: "12:30", end: "17:30", title: "Werk (thuis)", categoryId: WC.werk, icon: "🏠" }),
+      // Sport — totaal 6,5 uur/week (Rennen krijgt een eigen kleur)
+      demo({ day: 1, start: "09:00", end: "11:00", title: "Sportschool", categoryId: WC.sport, icon: "🏋️" }),
+      demo({ day: 4, start: "09:00", end: "11:30", title: "Sportschool", categoryId: WC.sport, icon: "🏋️" }),
+      demo({ day: 0, start: "15:30", end: "17:30", title: "Rennen", categoryId: WC.sport, icon: "🏃", color: "#10b981" }),
+      // Papadag — hele woensdag
+      demo({ day: 2, start: "09:00", end: "17:30", title: "Papadag", categoryId: WC.papa, icon: "🧸", allDay: true }),
+      // Lunch
+      demo({ day: 0, start: "12:00", end: "12:30", title: "Lunch", categoryId: WC.lunch, icon: "🥪" }),
+      demo({ day: 1, start: "12:00", end: "12:30", title: "Lunch", categoryId: WC.lunch, icon: "🥪" }),
+      demo({ day: 3, start: "12:00", end: "12:30", title: "Lunch", categoryId: WC.lunch, icon: "🥪" }),
+      demo({ day: 4, start: "12:00", end: "12:30", title: "Lunch", categoryId: WC.lunch, icon: "🥪" }),
+      // Reistijd naar kantoor
+      demo({ day: 1, start: "12:30", end: "13:00", title: "Reistijd kantoor", categoryId: WC.reis, icon: "🚗" }),
+    ],
+  };
 }
 
 export function seedState(): AppState {
@@ -204,6 +251,7 @@ export function seedState(): AppState {
     tasks: defaultTasks(),
     habits: defaultHabits(),
     weekPlan: null,
+    weekPlanner: defaultWeekPlanner(),
     timerSessions: [],
     challenges: defaultChallenges(),
     bossBattles: defaultBossBattles(),
