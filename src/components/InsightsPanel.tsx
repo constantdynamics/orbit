@@ -1,5 +1,6 @@
 "use client";
 
+import { resetBattleDayIfNeeded } from "@/domain/habits/logic";
 import { dayIndexMonday, todayKey } from "@/domain/time";
 import { useStore } from "@/store/hooks";
 
@@ -11,12 +12,16 @@ export default function InsightsPanel() {
 
   const activeHabits = state.habits.filter((h) => !h.archived);
   const habitsDoneToday = activeHabits.filter((h) =>
-    h.battle_mode ? h.battle_today.good > 0 : h.weekly[todayIdx],
+    // resetBattleDayIfNeeded: battle_today may still hold yesterday's counts
+    // until the next check-in — don't count those as "done today".
+    h.battle_mode ? resetBattleDayIfNeeded(h, now).battle_today.good > 0 : h.weekly[todayIdx],
   ).length;
-  const tasksDoneToday = state.history.filter((e) => e.type === "task_done" && e.at.startsWith(today)).length;
+  // Compare via todayKey (local date); `e.at` is a UTC ISO string, so a prefix
+  // match would use the UTC day instead of the local one.
+  const tasksDoneToday = state.history.filter((e) => e.type === "task_done" && todayKey(new Date(e.at)) === today).length;
   const avgStreak = activeHabits.length ? activeHabits.reduce((m, h) => m + h.streak, 0) / activeHabits.length : 0;
   const focusToday = state.timerSessions
-    .filter((s) => s.completedAt.startsWith(today))
+    .filter((s) => todayKey(new Date(s.completedAt)) === today)
     .reduce((m, s) => m + s.minutes, 0);
 
   const score = Math.round(

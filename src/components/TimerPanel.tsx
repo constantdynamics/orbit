@@ -27,11 +27,16 @@ export default function TimerPanel({ primed, onConsumed }: { primed?: PrimedTime
   const [pomodoro, setPomodoro] = useState(false);
   const [duration, setDuration] = useState(25);
   const [left, setLeft] = useState(25 * 60);
-  const [running, setRunning] = useState(false);
+  // Wall-clock end time (epoch ms); null = paused/stopped. Deriving `left`
+  // from this keeps the timer honest when the tab is throttled in the
+  // background (mobile PWA) — a decrement-per-interval freezes there.
+  const [endAt, setEndAt] = useState<number | null>(null);
   const [isBreak, setIsBreak] = useState(false);
   const [cycles, setCycles] = useState(0);
   const [label, setLabel] = useState<string>("");
   const [taskId, setTaskId] = useState<string | null>(null);
+
+  const running = endAt != null;
 
   const setTimer = useCallback((min: number, br: boolean) => {
     setDuration(min);
@@ -46,12 +51,11 @@ export default function TimerPanel({ primed, onConsumed }: { primed?: PrimedTime
     setLabel(primed.label);
     setTaskId(primed.taskId);
     setTimer(primed.minutes, false);
-    setRunning(true);
+    setEndAt(Date.now() + primed.minutes * 60_000);
     onConsumed?.();
   }, [primed, onConsumed, setTimer]);
 
   const complete = useCallback(() => {
-    setRunning(false);
     if (!isBreak) {
       actions.addTimerSession({
         id: makeId("timer"),
@@ -65,10 +69,9 @@ export default function TimerPanel({ primed, onConsumed }: { primed?: PrimedTime
       if (pomodoro) {
         const next = cycles + 1;
         setCycles(next);
-        const longBreak = next % 4 === 0;
-        setTimer(longBreak ? POMODORO_LONG : POMODORO_BREAK, true);
-        setRunning(true);
-        return;
+        const breakMin = next % 4 === 0 ? POMODORO_LONG : POMODORO_BREAK;
+        setTimer(breakMin, true);
+        setEndAt(Date.now() + breakMin * 60_000); // auto-start the break
       }
     } else {
       sendNotification("Pauze voorbij", "Klaar voor de volgende sessie?");
@@ -77,23 +80,34 @@ export default function TimerPanel({ primed, onConsumed }: { primed?: PrimedTime
   }, [isBreak, pomodoro, duration, taskId, label, cycles, setTimer]);
 
   useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => {
-      setLeft((v) => {
-        if (v <= 1) {
-          clearInterval(id);
-          complete();
-          return 0;
-        }
-        return v - 1;
-      });
-    }, 1000);
+    if (endAt == null) return;
+    const tick = () => setLeft(Math.max(0, Math.round((endAt - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 250);
     return () => clearInterval(id);
-  }, [running, complete]);
+  }, [endAt]);
+
+  // Completion runs as an effect — state updaters must stay pure (side
+  // effects there double-fire under StrictMode → duplicate logged sessions).
+  useEffect(() => {
+    if (endAt != null && left === 0) {
+      setEndAt(null);
+      complete();
+    }
+  }, [left, endAt, complete]);
+
+  const toggleRun = () => {
+    if (endAt == null) {
+      if (left > 0) setEndAt(Date.now() + left * 1000);
+    } else {
+      setLeft(Math.max(0, Math.round((endAt - Date.now()) / 1000)));
+      setEndAt(null);
+    }
+  };
 
   const togglePomodoro = (on: boolean) => {
     setPomodoro(on);
-    setRunning(false);
+    setEndAt(null);
     setCycles(0);
     setTimer(on ? POMODORO_FOCUS : 25, false);
   };
@@ -149,10 +163,10 @@ export default function TimerPanel({ primed, onConsumed }: { primed?: PrimedTime
         </div>
         {label && <div className="badge">🎯 {label}</div>}
         <div className="rowGap">
-          <button className="btn btnPrimary" onClick={() => setRunning((r) => !r)} style={{ minWidth: 110 }}>
+          <button className="btn btnPrimary" onClick={toggleRun} style={{ minWidth: 110 }}>
             {running ? "⏸ Pauze" : "▶ Start"}
           </button>
-          <button className="btn" onClick={() => { setRunning(false); setTimer(duration, isBreak); }}>↺ Reset</button>
+          <button className="btn" onClick={() => { setEndAt(null); setTimer(duration, isBreak); }}>↺ Reset</button>
         </div>
       </div>
 

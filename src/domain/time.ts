@@ -37,8 +37,12 @@ export function dayIndexMonday(now: Date): number {
   return (now.getDay() + 6) % 7;
 }
 
+// Local-time date key ("YYYY-MM-DD"). Not toISOString(): that is UTC, which
+// would roll the day over at 01:00/02:00 Dutch time instead of midnight.
 export function todayKey(now: Date = new Date()): string {
-  return now.toISOString().split("T")[0];
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${m}-${d}`;
 }
 
 export function daysSince(iso: string | null, now: Date): number {

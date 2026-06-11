@@ -216,7 +216,12 @@ function AgendaView({ days, blocks, colorOf, onEdit }: {
       {days.map((d) => {
         const items = blocks
           .filter((b) => b.day === d)
-          .sort((a, b) => (a.allDay ? -1 : b.allDay ? 1 : timeToMinutes(a.start) - timeToMinutes(b.start)));
+          // All-day first, then by start time. (A comparator must be
+          // symmetric — `a.allDay ? -1 : …` broke ties between two all-days.)
+          .sort((a, b) => {
+            if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
+            return timeToMinutes(a.start) - timeToMinutes(b.start);
+          });
         if (items.length === 0) return null;
         return (
           <div className="card tight stack" key={d}>

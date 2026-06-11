@@ -9,6 +9,7 @@ import type {
   WeekBlock, WeekCategory, WeekPlan,
 } from "@/domain/types";
 import { store } from "./instance";
+import { migrate } from "./migrations";
 
 const set = (updater: (s: AppState) => AppState) => store.dispatch(updater);
 
@@ -224,7 +225,9 @@ export const actions = {
     set(() => ({ ...seedState(), hydrated: true, syncStatus: store.getState().syncStatus }));
   },
   importState(data: Partial<AppState>) {
-    set(() => ({ ...seedState(), ...data, hydrated: true }));
+    // migrate() backfills fields added since the backup was exported; keep the
+    // live sync status — importing shouldn't flip the badge back to "local".
+    set(() => ({ ...seedState(), ...(migrate(data) ?? {}), hydrated: true, syncStatus: store.getState().syncStatus }));
   },
 };
 

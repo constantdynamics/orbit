@@ -17,14 +17,18 @@ export function getNotificationPermission(): NotificationPermission | "unsupport
   return Notification.permission;
 }
 
+// The app icon that actually ships (public/icon.svg), prefixed with the
+// GitHub Pages basePath — /orbit-icon.png never existed.
+const APP_ICON = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icon.svg`;
+
 export function sendNotification(title: string, body: string, icon?: string) {
   if (typeof window === "undefined" || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
 
   const notification = new Notification(title, {
     body,
-    icon: icon || "/orbit-icon.png",
-    badge: "/orbit-icon.png",
+    icon: icon || APP_ICON,
+    badge: APP_ICON,
     tag: `orbit-${Date.now()}`,
   });
 
