@@ -1,5 +1,6 @@
 import { makeId } from "../ids";
 import { todayKey } from "../time";
+import { mondayOf } from "../week";
 import type { BattleDayData, Habit, RaceData, RacePosition, Trophy } from "../types";
 import { MILESTONE_THRESHOLDS, TROPHIES } from "./presets";
 
@@ -31,8 +32,25 @@ export function makeHabit(
     category: "overig",
     flexibleGoal: true,
     last_done: null,
+    week_anchor: null,
     ...overrides,
   };
+}
+
+// ---- Weekly rollover ----
+export function currentWeekAnchor(now: Date): string {
+  return todayKey(mondayOf(0, now));
+}
+
+// Clears the ma..zo checkmarks when a new week starts. Streaks, records,
+// trophies and battle data are untouched. A habit without an anchor (legacy
+// data, fresh habit) adopts the current week as-is instead of being cleared.
+export function rolloverWeekIfNeeded(habit: Habit, now: Date): Habit {
+  const wk = currentWeekAnchor(now);
+  const anchor = habit.week_anchor ?? null;
+  if (anchor === wk) return habit;
+  if (anchor == null) return { ...habit, week_anchor: wk };
+  return { ...habit, week_anchor: wk, weekly: [false, false, false, false, false, false, false] };
 }
 
 // ---- Trophies & milestones ----

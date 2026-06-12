@@ -28,6 +28,15 @@ export function createLocalCache(debounceMs = 400): Persistence {
     pending = null;
   };
 
+  // Flush synchronously when the app is backgrounded/closed, or the debounce
+  // window drops the very last change (tick something → swipe the app away).
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+  }
+
   return {
     async loadAll() {
       if (typeof window === "undefined") return null;

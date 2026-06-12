@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   applyBattleCheckIn, calculateRaceData, formatCooldown, getBalanceColor, getBattleBalance,
   getCooldownRemaining, getEarnedTrophies, getNextTrophy, isBattleCooldownActive, makeHabit,
-  toggleHabitDay, weeklyDoneCount,
+  resetBattleDayIfNeeded, toggleHabitDay, weeklyDoneCount,
 } from "@/domain/habits/logic";
 import { BATTLE_PRESETS, habitCategories, habitColors, habitIcons } from "@/domain/habits/presets";
 import { DAY_NAMES_SHORT, dayIndexMonday, todayKey } from "@/domain/time";
@@ -20,10 +20,14 @@ export default function HabitsPanel() {
   const [celebration, setCelebration] = useState<Celebration | null>(null);
   const [, setTick] = useState(0);
 
+  // Tick once per second, but only while a battle cooldown is actually counting
+  // down — otherwise the whole panel re-renders every second for nothing.
+  const hasCooldown = habits.some((h) => h.battle_mode && !h.archived && isBattleCooldownActive(h, new Date()));
   useEffect(() => {
+    if (!hasCooldown) return;
     const id = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [hasCooldown]);
 
   useEffect(() => {
     if (!celebration) return;
@@ -146,7 +150,10 @@ function HabitCard({ habit, onEdit, onCelebrate }: { habit: Habit; onEdit: () =>
 }
 
 function BattleCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
-  const balance = getBattleBalance(habit.battle_today);
+  // battle_today is only rolled over on a check-in; without one it can still
+  // hold yesterday's counts. Apply the (pure) rollover for display only.
+  const view = resetBattleDayIfNeeded(habit, new Date());
+  const balance = getBattleBalance(view.battle_today);
   const onCooldown = isBattleCooldownActive(habit, new Date());
   const remaining = getCooldownRemaining(habit, new Date());
 
@@ -160,7 +167,7 @@ function BattleCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
     const key = todayKey(d);
-    const day = key === todayKey(new Date()) ? habit.battle_today : habit.battle_history[key];
+    const day = key === todayKey(new Date()) ? view.battle_today : view.battle_history[key];
     return { key, balance: day ? day.good - day.bad : null };
   });
 
@@ -172,9 +179,9 @@ function BattleCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
       </div>
       <p className="muted">{habit.battle_question}</p>
       <div className="rowGap" style={{ justifyContent: "center", gap: 18 }}>
-        <span style={{ color: "#22c55e", fontWeight: 700 }}>👍 {habit.battle_today.good}</span>
+        <span style={{ color: "#22c55e", fontWeight: 700 }}>👍 {view.battle_today.good}</span>
         <span style={{ color: getBalanceColor(balance), fontWeight: 700 }}>{balance >= 0 ? "+" : ""}{balance}</span>
-        <span style={{ color: "#ef4444", fontWeight: 700 }}>👎 {habit.battle_today.bad}</span>
+        <span style={{ color: "#ef4444", fontWeight: 700 }}>👎 {view.battle_today.bad}</span>
       </div>
       {onCooldown ? (
         <button className="btn btnBlock" disabled>⏳ Cooldown {formatCooldown(remaining)}</button>

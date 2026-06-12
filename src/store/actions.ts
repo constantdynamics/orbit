@@ -1,4 +1,5 @@
 import { nudgeWeights } from "@/domain/engine/learning";
+import { rolloverWeekIfNeeded } from "@/domain/habits/logic";
 import { makeId } from "@/domain/ids";
 import { seedState } from "@/domain/seed";
 import { makeTask } from "@/domain/tasks";
@@ -9,6 +10,7 @@ import type {
   WeekBlock, WeekCategory, WeekPlan,
 } from "@/domain/types";
 import { store } from "./instance";
+import { migrate } from "./migrations";
 
 const set = (updater: (s: AppState) => AppState) => store.dispatch(updater);
 
@@ -81,6 +83,20 @@ export const actions = {
   },
   recordHabitDone(id: string) {
     set((s) => ({ ...s, history: pushHistory(s, event("habit_done", id, "habit")) }));
+  },
+  // Clear the ma..zo checkmarks once a new week starts. No-op (same state
+  // reference, so no re-render/persist) when every habit is already current.
+  rolloverWeeklyHabits() {
+    set((s) => {
+      const now = new Date();
+      let changed = false;
+      const habits = s.habits.map((h) => {
+        const next = rolloverWeekIfNeeded(h, now);
+        if (next !== h) changed = true;
+        return next;
+      });
+      return changed ? { ...s, habits } : s;
+    });
   },
 
   // ---- Planning ----
@@ -224,7 +240,9 @@ export const actions = {
     set(() => ({ ...seedState(), hydrated: true, syncStatus: store.getState().syncStatus }));
   },
   importState(data: Partial<AppState>) {
-    set(() => ({ ...seedState(), ...data, hydrated: true }));
+    // migrate() backfills fields added since the backup was exported; keep the
+    // live sync status — importing shouldn't flip the badge back to "local".
+    set(() => ({ ...seedState(), ...(migrate(data) ?? {}), hydrated: true, syncStatus: store.getState().syncStatus }));
   },
 };
 

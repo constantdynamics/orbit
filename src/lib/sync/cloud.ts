@@ -122,10 +122,16 @@ function assignCollection(patch: Partial<AppState>, key: EntityKey, rows: unknow
   switch (key) {
     case "tasks": patch.tasks = rows as AppState["tasks"]; break;
     case "habits": patch.habits = rows as AppState["habits"]; break;
-    case "timer_sessions": patch.timerSessions = rows as AppState["timerSessions"]; break;
+    // History/sessions are consumed as "most recent last" (engine variety,
+    // timer stats) — the select returns rows in arbitrary order, so sort.
+    case "timer_sessions":
+      patch.timerSessions = (rows as AppState["timerSessions"]).sort((a, b) => a.completedAt.localeCompare(b.completedAt));
+      break;
     case "challenges": patch.challenges = rows as AppState["challenges"]; break;
     case "boss_battles": patch.bossBattles = rows as AppState["bossBattles"]; break;
-    case "history_events": patch.history = rows as AppState["history"]; break;
+    case "history_events":
+      patch.history = (rows as AppState["history"]).sort((a, b) => a.at.localeCompare(b.at));
+      break;
     case "planned_activities":
       if (rows.length) {
         patch.weekPlan = { id: "cloud", weekLabel: "Deze week", activities: rows as PlannedActivity[], createdAt: new Date().toISOString() };
@@ -166,8 +172,12 @@ async function flush() {
     }
     store.setSyncStatus("synced");
   } catch {
-    // Re-queue on failure for next flush.
-    for (const op of ops) queue.set(`${op.key}:${op.id}`, op);
+    // Re-queue on failure for the next flush — but never clobber a newer op
+    // that was enqueued for the same key while this flush was in flight.
+    for (const op of ops) {
+      const k = `${op.key}:${op.id}`;
+      if (!queue.has(k)) queue.set(k, op);
+    }
     store.setSyncStatus("offline");
   }
 }

@@ -88,7 +88,10 @@ export default function NuPanel({
     if (!active) return;
     const now = new Date();
     if (active.kind === "task" && active.refId) {
-      actions.toggleTaskDone(active.refId);
+      // Guard: the task may have been completed elsewhere (other tab/device)
+      // since "Start" — a blind toggle would reopen it.
+      const t = store.getState().tasks.find((x) => x.id === active.refId);
+      if (t && !t.completed) actions.toggleTaskDone(active.refId);
     } else if (active.kind === "habit" && active.refId) {
       const h = store.getState().habits.find((x) => x.id === active.refId);
       if (h) {
