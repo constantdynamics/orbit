@@ -11,6 +11,7 @@ import { createPairingCode, linkEmail, redeemPairingCode, signInWithEmail, signO
 import { actions } from "@/store/actions";
 import { useStore, useSyncStatus } from "@/store/hooks";
 import { store } from "@/store/instance";
+import { VERSION_LABEL } from "@/lib/version";
 
 const MODES: { v: ThemeMode; label: string }[] = [
   { v: "dark", label: "Donker" },
@@ -145,7 +146,10 @@ export default function SettingsPanel() {
         <button className="btn btnDanger" onClick={() => { if (confirm("Alles resetten naar standaard?")) actions.resetAll(); }}>Reset alles</button>
       </div>
 
-      <p className="muted3" style={{ textAlign: "center" }}>Orbit · jouw data, jouw apparaten.</p>
+      <p className="muted3" style={{ textAlign: "center" }}>
+        Orbit · jouw data, jouw apparaten.<br />
+        <span style={{ fontSize: 11, opacity: 0.7 }}>{VERSION_LABEL}</span>
+      </p>
     </div>
   );
 }
