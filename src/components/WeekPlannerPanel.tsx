@@ -10,12 +10,12 @@ import {
 import { actions } from "@/store/actions";
 import { useStore } from "@/store/hooks";
 
-const START_HOUR = 7;
-const END_HOUR = 21;
+// Default visible window; the axis stretches automatically when blocks in the
+// current view fall outside it (e.g. a 06:00 run or a shift until 23:00).
+const DEFAULT_START_HOUR = 7;
+const DEFAULT_END_HOUR = 21;
 const HOUR_H = 56; // px per hour
 const HEAD_H = 40; // px day-header height
-const HOURS = END_HOUR - START_HOUR;
-const BODY_H = HOURS * HOUR_H;
 
 type View = "heel" | "werk" | "weekend";
 const VIEW_DAYS: Record<View, number[]> = {
@@ -24,10 +24,7 @@ const VIEW_DAYS: Record<View, number[]> = {
   weekend: [5, 6],
 };
 
-const GRIDLINES: CSSProperties = {
-  height: BODY_H,
-  backgroundImage: `repeating-linear-gradient(to bottom, var(--border) 0, var(--border) 1px, transparent 1px, transparent ${HOUR_H}px)`,
-};
+const GRID_BG = `repeating-linear-gradient(to bottom, var(--border) 0, var(--border) 1px, transparent 1px, transparent ${HOUR_H}px)`;
 
 export default function WeekPlannerPanel() {
   const planner = useStore((s) => s.weekPlanner);
@@ -46,13 +43,26 @@ export default function WeekPlannerPanel() {
 
   const catById = useMemo(() => new Map(planner.categories.map((c) => [c.id, c])), [planner.categories]);
   const days = VIEW_DAYS[view];
+  const { startHour, endHour } = useMemo(() => {
+    let s = DEFAULT_START_HOUR;
+    let e = DEFAULT_END_HOUR;
+    for (const b of planner.blocks) {
+      if (b.allDay || !days.includes(b.day)) continue;
+      s = Math.min(s, Math.floor(timeToMinutes(b.start) / 60));
+      e = Math.max(e, Math.ceil(timeToMinutes(b.end) / 60));
+    }
+    return { startHour: s, endHour: Math.max(e, s + 1) };
+  }, [planner.blocks, days]);
+  const hoursCount = endHour - startHour;
+  const bodyH = hoursCount * HOUR_H;
+  const gridStyle: CSSProperties = { height: bodyH, backgroundImage: GRID_BG };
   const monday = mondayOf(offset);
   const firstDate = addDays(monday, days[0]);
   const lastDate = addDays(monday, days[days.length - 1]);
   const todayIdx = dayIndexMonday(new Date());
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const nowVisible = offset === 0 && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60;
+  const nowVisible = offset === 0 && nowMin >= startHour * 60 && nowMin <= endHour * 60;
 
   const colorOf = (b: WeekBlock) => b.color || catById.get(b.categoryId)?.color || "#7c5cff";
 
@@ -131,9 +141,9 @@ export default function WeekPlannerPanel() {
           <div className="wpGrid">
             <div className="wpTimeCol">
               <div className="wpCorner" />
-              <div className="wpTimeBody" style={{ height: BODY_H }}>
-                {Array.from({ length: HOURS + 1 }, (_, i) => START_HOUR + i).map((h) => (
-                  <span key={h} className="wpTimeLabel" style={{ top: (h - START_HOUR) * HOUR_H }}>{h}:00</span>
+              <div className="wpTimeBody" style={{ height: bodyH }}>
+                {Array.from({ length: hoursCount + 1 }, (_, i) => startHour + i).map((h) => (
+                  <span key={h} className="wpTimeLabel" style={{ top: (h - startHour) * HOUR_H }}>{h}:00</span>
                 ))}
               </div>
             </div>
@@ -150,7 +160,7 @@ export default function WeekPlannerPanel() {
                     <span className="wpDayDate">{addDays(monday, d).getDate()}</span>
                     {isToday && <span className="wpNuTag">NU</span>}
                   </div>
-                  <div className="wpBody" style={GRIDLINES}>
+                  <div className="wpBody" style={gridStyle}>
                     {allDay.length > 0 && (
                       <div className="wpAllDayWrap">
                         {allDay.map((b) => (
@@ -163,7 +173,7 @@ export default function WeekPlannerPanel() {
                       </div>
                     )}
                     {timed.map((b) => {
-                      const top = ((timeToMinutes(b.start) - START_HOUR * 60) / 60) * HOUR_H;
+                      const top = ((timeToMinutes(b.start) - startHour * 60) / 60) * HOUR_H;
                       const height = Math.max(18, ((timeToMinutes(b.end) - timeToMinutes(b.start)) / 60) * HOUR_H);
                       const col = colorOf(b);
                       return (
@@ -176,7 +186,7 @@ export default function WeekPlannerPanel() {
                       );
                     })}
                     {isToday && nowVisible && (
-                      <div className="wpNow" style={{ top: ((nowMin - START_HOUR * 60) / 60) * HOUR_H }}>
+                      <div className="wpNow" style={{ top: ((nowMin - startHour * 60) / 60) * HOUR_H }}>
                         <span className="wpNowDot" />
                         <span className="wpNowTime">{String(now.getHours()).padStart(2, "0")}:{String(now.getMinutes()).padStart(2, "0")}</span>
                       </div>

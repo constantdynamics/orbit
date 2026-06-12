@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ReminderScheduler } from "@/lib/ReminderScheduler";
 import { ThemeApplier } from "@/lib/ThemeContext";
 import { useHydrated, useStore } from "@/store/hooks";
 import { StoreProvider } from "@/store/StoreProvider";
@@ -76,6 +77,7 @@ export default function Page() {
   return (
     <StoreProvider>
       <ThemeApplier />
+      <ReminderScheduler />
       <Shell />
     </StoreProvider>
   );

@@ -67,6 +67,10 @@ export type Habit = {
   category: HabitCategory;
   flexibleGoal: boolean;
   last_done: string | null; // ISO date of last completion (engine signal)
+  // Monday date-key ("YYYY-MM-DD") of the week `weekly` belongs to.
+  // null = legacy/new habit: the next rollover check adopts the current week
+  // without clearing, so existing checkmarks survive the upgrade.
+  week_anchor: string | null;
 };
 
 // ---- Planning ----
