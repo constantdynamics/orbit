@@ -38,7 +38,8 @@ android {
     // Optional release signing: provide a keystore via env/properties (CI secrets).
     // Without it, the release build is produced unsigned and you sign on upload,
     // or rely on Play App Signing with an upload key configured in CI.
-    val keystorePath = System.getenv("ORBIT_KEYSTORE_FILE") ?: (project.findProperty("ORBIT_KEYSTORE_FILE") as String?)
+    val keystorePath = (System.getenv("ORBIT_KEYSTORE_FILE") ?: (project.findProperty("ORBIT_KEYSTORE_FILE") as String?))
+        ?.takeIf { it.isNotBlank() }
     val hasKeystore = keystorePath != null && file(keystorePath).exists()
     signingConfigs {
         if (hasKeystore) {
