@@ -18,7 +18,10 @@ object FeedbackText {
         val seen = HashSet<String>()
         val out = ArrayList<String>()
         for (part in raw.split(SENTENCE_SPLIT)) {
-            val point = part.trim().trim('-', '*', '•', ' ').trim()
+            val point = part.trim()
+                .trim('-', '*', '•', ' ', '\t')   // strip bullet markers
+                .trimEnd('.', '!', '?', ' ')       // drop trailing sentence punctuation
+                .trim()
             if (point.isEmpty()) continue
             val key = point.lowercase()
             if (seen.add(key)) out.add(point)
