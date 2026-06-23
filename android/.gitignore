@@ -1,0 +1,17 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+/local.properties
+/captures
+.cxx/
+
+# Keystores must never be committed
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+
+# Keep the Gradle wrapper jar (needed to build):
+!gradle/wrapper/gradle-wrapper.jar
