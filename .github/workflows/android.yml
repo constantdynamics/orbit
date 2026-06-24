@@ -62,6 +62,16 @@ jobs:
           ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
           ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
 
+      - name: Verify AAB signing
+        run: |
+          AAB=$(ls app/build/outputs/bundle/release/*.aab)
+          echo "Bundle: $AAB"
+          if jarsigner -verify "$AAB" >/dev/null 2>&1; then
+            echo "✅ AAB is ondertekend (jarsigner verify OK) — klaar voor Play upload"
+          else
+            echo "⚠️ AAB is NIET ondertekend — controleer de ORBIT_KEYSTORE_* secrets"
+          fi
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
