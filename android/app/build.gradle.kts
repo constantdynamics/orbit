@@ -23,7 +23,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.orbit.feedback"
+        // Package name registered in the Play Console. Independent of the code
+        // namespace above; must match the app created in Play exactly.
+        applicationId = "com.constantdynamics.orbit"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
