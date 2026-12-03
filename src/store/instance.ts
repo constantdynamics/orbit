@@ -1,4 +1,4 @@
-import { createStore } from "./createStore";
+import { createStore } from "./store";
 
-// Single app-wide store instance.
+/** The single app store. */
 export const store = createStore();
