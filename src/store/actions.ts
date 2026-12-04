@@ -1,249 +1,506 @@
-import { nudgeWeights } from "@/domain/engine/learning";
-import { rolloverWeekIfNeeded } from "@/domain/habits/logic";
-import { makeId } from "@/domain/ids";
-import { seedState } from "@/domain/seed";
-import { makeTask } from "@/domain/tasks";
-import { deriveTimeOfDay } from "@/domain/time";
+// All user-facing mutations. Every write goes through store.transact so it is
+// persisted, queued for sync and (where it matters) undoable.
+import { findOccurrence, parseOccurrenceKey } from "@/domain/agenda";
+import { addDays, dateKey, fromMin, toMin, todayKey, weekdayOf } from "@/domain/dates";
+import { newId } from "@/domain/ids";
+import { parseQuickAdd, splitItems } from "@/domain/parse";
+import { proposeDayPlan, shiftItem } from "@/domain/planner";
+import { CATEGORY_IDS, SEED_TIME } from "@/domain/seed";
+import { firstDue, isOpen, nextDue, nextOrder } from "@/domain/tasks";
 import type {
-  AppState, BossBattle, Challenge, EnergyLevel, Habit, HistoryEvent, HistoryEventType,
-  Mood, PlannedActivity, Settings, Suggestion, SuggestionKind, Task, ThemePrefs, TimerSession,
-  WeekBlock, WeekCategory, WeekPlan,
+  Category, ChecklistItem, CollName, DateKey, DayPlan, DocMeta, ID, Moment, MomentException, OnceMoment,
+  PrepCheck, PrepStep, Session, Settings, SmartListId, TabId, Task, TaskList, ThemePrefs, TimerState,
 } from "@/domain/types";
 import { store } from "./instance";
-import { migrate } from "./migrations";
+import { occurrencesForDay } from "./selectors";
+import type { Tx } from "./store";
 
-const set = (updater: (s: AppState) => AppState) => store.dispatch(updater);
-
-function event(type: HistoryEventType, refId: string | null, kind?: SuggestionKind): HistoryEvent {
-  return { id: makeId("ev"), at: new Date().toISOString(), type, refId, kind, timeOfDay: deriveTimeOfDay(new Date()) };
-}
-const pushHistory = (s: AppState, e: HistoryEvent): HistoryEvent[] => {
-  const next = [...s.history, e];
-  return next.length > 200 ? next.slice(-200) : next;
+const fresh = (id: string): DocMeta => {
+  const now = new Date().toISOString();
+  return { id, createdAt: now, updatedAt: now, deletedAt: null };
 };
+
+const t = <R>(fn: (tx: Tx) => R, opts?: { undo?: string; toast?: string }) => store.transact(fn, opts);
+const db = () => store.getState().db;
+
+export type NewTask = Partial<Omit<Task, keyof DocMeta>> & { title: string };
+
+function makeTask(tx: Tx, input: NewTask): Task {
+  const task: Task = {
+    ...fresh(newId("task")),
+    title: input.title.trim(),
+    notes: input.notes ?? "",
+    listId: input.listId ?? null,
+    priority: input.priority ?? null,
+    due: input.due ?? null,
+    dueTime: input.dueTime ?? null,
+    estimateMin: input.estimateMin ?? null,
+    energy: input.energy ?? null,
+    recurrence: input.recurrence ?? null,
+    checklist: input.checklist ?? [],
+    doneAt: null,
+    order: input.order ?? nextOrder(tx.db.tasks),
+  };
+  return tx.put("tasks", task);
+}
+
+export type QuickAddContext = { listId?: ID | null; smart?: SmartListId | null; date?: DateKey | null };
+export type QuickAddResult = { kind: "task" | "moment" | "items"; count: number; title: string; due: DateKey | null };
 
 export const actions = {
-  // ---- Tasks ----
-  addTask(partial: Partial<Task> & { title: string }) {
-    set((s) => {
-      const order = s.tasks.reduce((m, t) => Math.max(m, t.order_index), -1) + 1;
-      return { ...s, tasks: [...s.tasks, makeTask({ ...partial, order_index: order })] };
-    });
+  // ---- Tasks ---------------------------------------------------------------
+  addTask(input: NewTask): Task {
+    return t((tx) => makeTask(tx, input));
   },
-  updateTask(updated: Task) {
-    set((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === updated.id ? updated : t)) }));
-  },
-  toggleTaskDone(id: string) {
-    set((s) => {
-      let nowDone = false;
-      const tasks = s.tasks.map((t) => {
-        if (t.id !== id) return t;
-        nowDone = !t.completed;
-        return { ...t, completed: nowDone };
+
+  /** Natural-language add from the quick-add bar, widget or voice. */
+  quickAdd(text: string, ctx: QuickAddContext = {}): QuickAddResult | null {
+    const raw = text.trim();
+    if (!raw) return null;
+    const now = new Date();
+    const today = todayKey(now);
+    const lists = Object.values(db().lists).filter((l) => !l.deletedAt);
+    const ctxList = ctx.listId ? db().lists[ctx.listId] : undefined;
+
+    // Shopping lists: "melk, eieren en brood" → three items.
+    if (ctxList && !ctxList.deletedAt && ctxList.kind === "shopping" && !/[#!]|\d{1,2}[:.]\d{2}/.test(raw)) {
+      const items = splitItems(raw);
+      t((tx) => {
+        let order = nextOrder(tx.db.tasks);
+        for (const title of items) makeTask(tx, { title, listId: ctxList.id, order: order++ });
       });
-      return { ...s, tasks, history: nowDone ? pushHistory(s, event("task_done", id, "task")) : s.history };
-    });
-  },
-  toggleSubtask(taskId: string, subId: string) {
-    set((s) => ({
-      ...s,
-      tasks: s.tasks.map((t) =>
-        t.id !== taskId
-          ? t
-          : { ...t, subtasks: t.subtasks.map((sub) => (sub.id === subId ? { ...sub, completed: !sub.completed } : sub)) },
-      ),
-    }));
-  },
-  deleteTask(id: string) {
-    set((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) }));
-  },
-  reorderTasks(orderedIds: string[]) {
-    set((s) => {
-      const byId = new Map(s.tasks.map((t) => [t.id, t]));
-      const reordered = orderedIds
-        .map((id, i) => {
-          const t = byId.get(id);
-          return t ? { ...t, order_index: i } : null;
-        })
-        .filter((t): t is Task => t !== null);
-      const rest = s.tasks.filter((t) => !orderedIds.includes(t.id));
-      return { ...s, tasks: [...reordered, ...rest] };
-    });
-  },
+      return { kind: "items", count: items.length, title: items.join(", "), due: null };
+    }
 
-  // ---- Habits ----
-  saveHabit(habit: Habit) {
-    set((s) => {
-      const exists = s.habits.some((h) => h.id === habit.id);
-      return { ...s, habits: exists ? s.habits.map((h) => (h.id === habit.id ? habit : h)) : [...s.habits, habit] };
-    });
-  },
-  deleteHabit(id: string) {
-    set((s) => ({ ...s, habits: s.habits.filter((h) => h.id !== id) }));
-  },
-  recordHabitDone(id: string) {
-    set((s) => ({ ...s, history: pushHistory(s, event("habit_done", id, "habit")) }));
-  },
-  // Clear the ma..zo checkmarks once a new week starts. No-op (same state
-  // reference, so no re-render/persist) when every habit is already current.
-  rolloverWeeklyHabits() {
-    set((s) => {
-      const now = new Date();
-      let changed = false;
-      const habits = s.habits.map((h) => {
-        const next = rolloverWeekIfNeeded(h, now);
-        if (next !== h) changed = true;
-        return next;
-      });
-      return changed ? { ...s, habits } : s;
-    });
-  },
+    const p = parseQuickAdd(raw, { today, nowMin: now.getHours() * 60 + now.getMinutes(), lists });
+    if (!p.title) return null;
 
-  // ---- Planning ----
-  setWeekPlan(plan: WeekPlan | null) {
-    set((s) => ({ ...s, weekPlan: plan }));
-  },
-  upsertActivity(activity: PlannedActivity) {
-    set((s) => {
-      const plan: WeekPlan = s.weekPlan ?? { id: makeId("plan"), weekLabel: "Deze week", activities: [], createdAt: new Date().toISOString() };
-      const exists = plan.activities.some((a) => a.id === activity.id);
-      const activities = exists ? plan.activities.map((a) => (a.id === activity.id ? activity : a)) : [...plan.activities, activity];
-      return { ...s, weekPlan: { ...plan, activities } };
-    });
-  },
-  deleteActivity(id: string) {
-    set((s) => (s.weekPlan ? { ...s, weekPlan: { ...s.weekPlan, activities: s.weekPlan.activities.filter((a) => a.id !== id) } } : s));
-  },
-  togglePrep(activityId: string, prepId: string) {
-    set((s) => {
-      if (!s.weekPlan) return s;
-      const activities = s.weekPlan.activities.map((a) =>
-        a.id !== activityId ? a : { ...a, prepSteps: a.prepSteps.map((p) => (p.id === prepId ? { ...p, done: !p.done } : p)) },
-      );
-      return { ...s, weekPlan: { ...s.weekPlan, activities } };
-    });
-  },
+    if (p.kind === "moment" && p.due && p.dueTime) {
+      const end = p.endTime ?? fromMin(toMin(p.dueTime) + (p.estimateMin ?? 60));
+      const m: OnceMoment = {
+        ...fresh(newId("mom")),
+        kind: "once",
+        date: p.due,
+        title: p.title,
+        categoryId: CATEGORY_IDS.afspraak,
+        icon: null,
+        color: null,
+        start: p.dueTime,
+        end,
+        allDay: false,
+        notes: "",
+        prep: [],
+        remindAtStart: true,
+      };
+      t((tx) => tx.put("moments", m), { undo: "Afspraak toegevoegd" });
+      return { kind: "moment", count: 1, title: p.title, due: p.due };
+    }
 
-  // ---- Week planner ("De week van") ----
-  setWeekLabel(label: string) {
-    set((s) => ({ ...s, weekPlanner: { ...s.weekPlanner, label } }));
-  },
-  upsertBlock(block: WeekBlock) {
-    set((s) => {
-      const exists = s.weekPlanner.blocks.some((b) => b.id === block.id);
-      const blocks = exists
-        ? s.weekPlanner.blocks.map((b) => (b.id === block.id ? block : b))
-        : [...s.weekPlanner.blocks, block];
-      return { ...s, weekPlanner: { ...s.weekPlanner, blocks } };
-    });
-  },
-  deleteBlock(id: string) {
-    set((s) => ({ ...s, weekPlanner: { ...s.weekPlanner, blocks: s.weekPlanner.blocks.filter((b) => b.id !== id) } }));
-  },
-  upsertWeekCategory(cat: WeekCategory) {
-    set((s) => {
-      const exists = s.weekPlanner.categories.some((c) => c.id === cat.id);
-      const categories = exists
-        ? s.weekPlanner.categories.map((c) => (c.id === cat.id ? cat : c))
-        : [...s.weekPlanner.categories, cat];
-      return { ...s, weekPlanner: { ...s.weekPlanner, categories } };
-    });
-  },
-  deleteWeekCategory(id: string) {
-    set((s) => ({
-      ...s,
-      weekPlanner: {
-        ...s.weekPlanner,
-        categories: s.weekPlanner.categories.filter((c) => c.id !== id),
-        blocks: s.weekPlanner.blocks.filter((b) => b.categoryId !== id), // drop now-orphaned blocks
+    let listId = p.listId ?? ctx.listId ?? null;
+    return t(
+      (tx) => {
+        if (p.unknownList) {
+          const name = p.unknownList[0].toLocaleUpperCase("nl") + p.unknownList.slice(1);
+          const l: TaskList = { ...fresh(newId("list")), name, icon: "tag", color: null, kind: "tasks", order: Object.keys(tx.db.lists).length + 1 };
+          tx.put("lists", l);
+          listId = l.id;
+        }
+        let due = p.due;
+        if (!due && !p.someday && !p.recurrence) {
+          if (ctx.date) due = ctx.date;
+          else if (ctx.smart === "vandaag") due = today;
+          else if (ctx.smart === "binnenkort") due = addDays(today, 1);
+        }
+        if (p.recurrence && !due) due = firstDue(p.recurrence, today);
+        const task = makeTask(tx, {
+          title: p.title,
+          listId,
+          priority: p.priority,
+          due,
+          dueTime: p.dueTime,
+          estimateMin: p.estimateMin,
+          recurrence: p.recurrence,
+        });
+        return { kind: "task" as const, count: 1, title: task.title, due: task.due };
       },
-    }));
+      { undo: "Taak toegevoegd" },
+    );
   },
 
-  // ---- Timer ----
-  addTimerSession(session: TimerSession) {
-    set((s) => ({
-      ...s,
-      timerSessions: [...s.timerSessions, session],
-      history: pushHistory(s, event("timer_completed", session.taskId, "task")),
-    }));
+  updateTask(id: ID, patch: Partial<Task>) {
+    t((tx) => tx.patch<Task>("tasks", id, patch));
   },
 
-  // ---- Gamification ----
-  upsertChallenge(c: Challenge) {
-    set((s) => {
-      const exists = s.challenges.some((x) => x.id === c.id);
-      return { ...s, challenges: exists ? s.challenges.map((x) => (x.id === c.id ? c : x)) : [...s.challenges, c] };
+  /** Complete / reopen. A completed recurring task spawns its next occurrence. */
+  toggleTask(id: ID) {
+    const task = db().tasks[id];
+    if (!task || task.deletedAt) return;
+    if (task.doneAt) {
+      t((tx) => tx.patch<Task>("tasks", id, { doneAt: null }));
+      return;
+    }
+    const today = todayKey();
+    t(
+      (tx) => {
+        tx.patch<Task>("tasks", id, { doneAt: tx.now });
+        if (task.recurrence) {
+          makeTask(tx, {
+            ...task,
+            title: task.title,
+            due: nextDue(task.recurrence, task.due, today),
+            checklist: task.checklist.map((c) => ({ ...c, id: newId("chk"), done: false })),
+            order: task.order,
+          });
+        }
+      },
+      { undo: task.recurrence ? "Afgerond · volgende staat klaar" : "Taak afgerond" },
+    );
+  },
+
+  deleteTask(id: ID) {
+    t((tx) => tx.remove("tasks", id), { undo: "Taak verwijderd" });
+  },
+
+  setDue(id: ID, due: DateKey | null, dueTime?: string | null) {
+    t((tx) => tx.patch<Task>("tasks", id, { due, ...(dueTime !== undefined ? { dueTime } : {}) }), { undo: due ? "Datum aangepast" : "Naar Ooit verplaatst" });
+  },
+
+  moveToList(id: ID, listId: ID | null) {
+    t((tx) => tx.patch<Task>("tasks", id, { listId }));
+  },
+
+  /** Persist a manual order for the given ids (top → bottom). */
+  reorderTasks(ids: ID[]) {
+    t((tx) => ids.forEach((id, i) => tx.patch<Task>("tasks", id, { order: i + 1 })));
+  },
+
+  toggleChecklistItem(taskId: ID, itemId: ID) {
+    const task = db().tasks[taskId];
+    if (!task) return;
+    t((tx) => tx.patch<Task>("tasks", taskId, { checklist: task.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)) }));
+  },
+
+  addChecklistItem(taskId: ID, title: string) {
+    const task = db().tasks[taskId];
+    if (!task || !title.trim()) return;
+    const item: ChecklistItem = { id: newId("chk"), title: title.trim(), done: false };
+    t((tx) => tx.patch<Task>("tasks", taskId, { checklist: [...task.checklist, item] }));
+  },
+
+  removeChecklistItem(taskId: ID, itemId: ID) {
+    const task = db().tasks[taskId];
+    if (!task) return;
+    t((tx) => tx.patch<Task>("tasks", taskId, { checklist: task.checklist.filter((c) => c.id !== itemId) }));
+  },
+
+  /** Shopping lists: remove ticked items. */
+  clearDone(listId: ID) {
+    const done = Object.values(db().tasks).filter((x) => x.listId === listId && x.doneAt && !x.deletedAt);
+    if (!done.length) return;
+    t((tx) => done.forEach((x) => tx.remove("tasks", x.id)), { undo: `${done.length} afgevinkt${done.length === 1 ? "" : "e"} opgeruimd` });
+  },
+
+  // ---- Lists ---------------------------------------------------------------
+  addList(name: string, icon = "tag", kind: TaskList["kind"] = "tasks", color: string | null = null): TaskList {
+    return t((tx) => {
+      const order = Math.max(0, ...Object.values(tx.db.lists).map((l) => l.order)) + 1;
+      return tx.put("lists", { ...fresh(newId("list")), name: name.trim() || "Nieuwe lijst", icon, color, kind, order });
     });
   },
-  deleteChallenge(id: string) {
-    set((s) => ({ ...s, challenges: s.challenges.filter((c) => c.id !== id) }));
+
+  updateList(id: ID, patch: Partial<TaskList>) {
+    t((tx) => tx.patch<TaskList>("lists", id, patch));
   },
-  upsertBoss(b: BossBattle) {
-    set((s) => {
-      const exists = s.bossBattles.some((x) => x.id === b.id);
-      return { ...s, bossBattles: exists ? s.bossBattles.map((x) => (x.id === b.id ? b : x)) : [...s.bossBattles, b] };
+
+  deleteList(id: ID) {
+    const tasks = Object.values(db().tasks).filter((x) => x.listId === id && !x.deletedAt);
+    t(
+      (tx) => {
+        tx.remove("lists", id);
+        tasks.forEach((x) => tx.remove("tasks", x.id));
+      },
+      { undo: "Lijst verwijderd" },
+    );
+  },
+
+  reorderLists(ids: ID[]) {
+    t((tx) => ids.forEach((id, i) => tx.patch<TaskList>("lists", id, { order: i + 1 })));
+  },
+
+  // ---- Categories ------------------------------------------------------------
+  addCategory(name: string, color: string, icon = "tag"): Category {
+    return t((tx) => {
+      const order = Math.max(0, ...Object.values(tx.db.categories).map((c) => c.order)) + 1;
+      return tx.put("categories", { ...fresh(newId("cat")), name: name.trim() || "Categorie", color, icon, order });
     });
   },
-  deleteBoss(id: string) {
-    set((s) => ({ ...s, bossBattles: s.bossBattles.filter((b) => b.id !== id) }));
+
+  updateCategory(id: ID, patch: Partial<Category>) {
+    t((tx) => tx.patch<Category>("categories", id, patch));
   },
 
-  // ---- Engine feedback ----
-  acceptSuggestion(sg: Suggestion) {
-    set((s) => ({
-      ...s,
-      history: pushHistory(s, event("suggestion_accepted", sg.refId, sg.kind)),
-      engineWeights: nudgeWeights(s.engineWeights, sg.dominantFactor, true),
-    }));
-  },
-  rejectSuggestion(sg: Suggestion) {
-    set((s) => ({
-      ...s,
-      history: pushHistory(s, event("suggestion_rejected", sg.refId, sg.kind)),
-      engineWeights: nudgeWeights(s.engineWeights, sg.dominantFactor, false),
-    }));
+  deleteCategory(id: ID) {
+    t((tx) => tx.remove("categories", id), { undo: "Categorie verwijderd" });
   },
 
-  // ---- Settings / theme ----
+  // ---- Agenda --------------------------------------------------------------
+  addMoment(m: Omit<Moment, keyof DocMeta>): Moment {
+    return t((tx) => tx.put("moments", { ...fresh(newId("mom")), ...m } as Moment), { undo: m.kind === "routine" ? "Vast blok toegevoegd" : "Afspraak toegevoegd" });
+  },
+
+  updateMoment(id: ID, patch: Partial<Moment>) {
+    t((tx) => tx.patch<Moment>("moments", id, patch as Partial<Moment>));
+  },
+
+  deleteMoment(id: ID) {
+    const m = db().moments[id];
+    t((tx) => tx.remove("moments", id), { undo: m?.kind === "routine" ? "Vast blok verwijderd" : "Afspraak verwijderd" });
+  },
+
+  /**
+   * Change one occurrence. scope "this" writes an exception for this week only;
+   * scope "all" edits the moment itself (a routine moved to another weekday
+   * swaps that weekday).
+   */
+  editOccurrence(key: string, change: NonNullable<MomentException["change"]>, scope: "this" | "all") {
+    const ref = parseOccurrenceKey(key);
+    const m = ref ? db().moments[ref.momentId] : undefined;
+    if (!ref || !m) return;
+    if (m.kind === "once" || scope === "all") {
+      const patch: Partial<Moment> = {};
+      if (change.start) patch.start = change.start;
+      if (change.end) patch.end = change.end;
+      if (change.title !== undefined) patch.title = change.title;
+      if (change.notes !== undefined) patch.notes = change.notes;
+      if (change.date) {
+        if (m.kind === "once") (patch as Partial<OnceMoment>).date = change.date;
+        else {
+          const from = weekdayOf(ref.date);
+          const to = weekdayOf(change.date);
+          (patch as Partial<Extract<Moment, { kind: "routine" }>>).weekdays = [...new Set(m.weekdays.map((w) => (w === from ? to : w)))].sort((a, b) => a - b);
+        }
+      }
+      t((tx) => tx.patch<Moment>("moments", m.id, patch), { undo: "Aangepast" });
+      return;
+    }
+    const existing = Object.values(db().exceptions).find((e) => !e.deletedAt && e.momentId === m.id && e.date === ref.date);
+    t(
+      (tx) => {
+        const ex: MomentException = existing
+          ? { ...existing, skip: false, change: { ...(existing.change ?? {}), ...change } }
+          : { ...fresh(newId("exc")), momentId: m.id, date: ref.date, skip: false, change };
+        tx.put("exceptions", ex);
+      },
+      { undo: "Alleen deze week aangepast" },
+    );
+  },
+
+  skipOccurrence(key: string) {
+    const ref = parseOccurrenceKey(key);
+    const m = ref ? db().moments[ref.momentId] : undefined;
+    if (!ref || !m) return;
+    if (m.kind === "once") return actions.deleteMoment(m.id);
+    const existing = Object.values(db().exceptions).find((e) => !e.deletedAt && e.momentId === m.id && e.date === ref.date);
+    t(
+      (tx) => tx.put("exceptions", existing ? { ...existing, skip: true } : { ...fresh(newId("exc")), momentId: m.id, date: ref.date, skip: true, change: null }),
+      { undo: "Deze keer overgeslagen" },
+    );
+  },
+
+  /** Undo all per-week changes of one occurrence. */
+  resetOccurrence(key: string) {
+    const ref = parseOccurrenceKey(key);
+    if (!ref) return;
+    const list = Object.values(db().exceptions).filter((e) => !e.deletedAt && e.momentId === ref.momentId && e.date === ref.date);
+    t((tx) => list.forEach((e) => tx.remove("exceptions", e.id)), { undo: "Terug naar vaste week" });
+  },
+
+  togglePrep(occurrenceKey: string, stepId: ID) {
+    const cur = db().prepChecks[occurrenceKey];
+    const done = cur && !cur.deletedAt ? cur.done : [];
+    const next = done.includes(stepId) ? done.filter((d) => d !== stepId) : [...done, stepId];
+    t((tx) => tx.put("prepChecks", { ...(cur ?? fresh(occurrenceKey)), deletedAt: null, done: next } as PrepCheck));
+  },
+
+  setPrepSteps(momentId: ID, prep: PrepStep[]) {
+    t((tx) => tx.patch<Moment>("moments", momentId, { prep } as Partial<Moment>));
+  },
+
+  // ---- Day plan ------------------------------------------------------------
+  proposePlan(date: DateKey = todayKey()): DayPlan {
+    const state = db();
+    const occ = occurrencesForDay(state, date);
+    const tasks = Object.values(state.tasks).filter((x) => isOpen(x) && x.due && x.due <= date);
+    const res = proposeDayPlan({ date, nowMs: Date.now(), occurrences: occ, tasks, settings: state.meta.settings }, () => newId("pi"));
+    const existing = state.dayPlans[date];
+    const plan: DayPlan = { ...(existing ?? fresh(date)), deletedAt: null, date, status: "draft", items: res.items };
+    t((tx) => tx.put("dayPlans", plan));
+    return plan;
+  },
+
+  acceptPlan(date: DateKey = todayKey()) {
+    t((tx) => tx.patch<DayPlan>("dayPlans", date, { status: "accepted" }), { toast: "Dagplan staat vast" });
+  },
+
+  dismissPlan(date: DateKey = todayKey()) {
+    t((tx) => tx.patch<DayPlan>("dayPlans", date, { status: "dismissed" }), { undo: "Dagplan verborgen" });
+  },
+
+  shiftPlanItem(date: DateKey, itemId: ID, deltaMin: number) {
+    const plan = db().dayPlans[date];
+    if (!plan) return;
+    t((tx) => tx.patch<DayPlan>("dayPlans", date, { items: shiftItem(plan.items, itemId, deltaMin) }));
+  },
+
+  removePlanItem(date: DateKey, itemId: ID) {
+    const plan = db().dayPlans[date];
+    if (!plan) return;
+    t((tx) => tx.patch<DayPlan>("dayPlans", date, { items: plan.items.filter((i) => i.id !== itemId) }), { undo: "Uit dagplan gehaald" });
+  },
+
+  // ---- Timer ---------------------------------------------------------------
+  startTimer(opts: { label: string; minutes: number; taskId?: ID | null; occurrenceKey?: string | null; icon?: string | null }): TimerState {
+    const now = Date.now();
+    const minutes = Math.max(1, Math.min(600, Math.round(opts.minutes)));
+    const timer: TimerState = {
+      sessionId: newId("ses"),
+      label: opts.label,
+      icon: opts.icon ?? null,
+      taskId: opts.taskId ?? null,
+      occurrenceKey: opts.occurrenceKey ?? null,
+      durationMin: minutes,
+      status: "running",
+      startedMs: now,
+      endsMs: now + minutes * 60_000,
+      remainingMs: minutes * 60_000,
+    };
+    t((tx) => tx.setTimer(timer));
+    return timer;
+  },
+
+  pauseTimer() {
+    const cur = db().meta.timer.timer;
+    if (!cur || cur.status !== "running") return;
+    t((tx) => tx.setTimer({ ...cur, status: "paused", remainingMs: Math.max(0, cur.endsMs - Date.now()) }));
+  },
+
+  resumeTimer() {
+    const cur = db().meta.timer.timer;
+    if (!cur || cur.status !== "paused") return;
+    t((tx) => tx.setTimer({ ...cur, status: "running", endsMs: Date.now() + cur.remainingMs }));
+  },
+
+  extendTimer(minutes = 5) {
+    const cur = db().meta.timer.timer;
+    if (!cur) return;
+    const add = minutes * 60_000;
+    t((tx) =>
+      tx.setTimer(
+        cur.status === "running"
+          ? { ...cur, durationMin: cur.durationMin + minutes, endsMs: Math.max(cur.endsMs, Date.now()) + add }
+          : { ...cur, durationMin: cur.durationMin + minutes, remainingMs: cur.remainingMs + add },
+      ),
+    );
+  },
+
+  /** End the timer. completed=true when time ran out (or "Klaar"), false when stopped early. */
+  stopTimer(completed: boolean, opts: { completeTask?: boolean } = {}) {
+    const cur = db().meta.timer.timer;
+    if (!cur) return;
+    const now = Date.now();
+    const remaining = cur.status === "running" ? Math.max(0, cur.endsMs - now) : cur.remainingMs;
+    const focused = Math.max(0, Math.round((cur.durationMin * 60_000 - remaining) / 60_000));
+    t(
+      (tx) => {
+        if (focused >= 1) {
+          const s: Session = {
+            ...fresh(cur.sessionId),
+            label: cur.label,
+            taskId: cur.taskId,
+            startedAt: new Date(cur.startedMs).toISOString(),
+            endedAt: new Date(now).toISOString(),
+            minutes: completed ? cur.durationMin : focused,
+            completed,
+          };
+          tx.put("sessions", s);
+        }
+        tx.setTimer(null);
+      },
+      { toast: completed ? `Klaar · ${cur.durationMin} min ${cur.label}` : focused >= 1 ? `Gestopt na ${focused} min` : undefined },
+    );
+    // Completing through toggleTask keeps recurrence (next one appears) and Undo.
+    if (opts.completeTask && cur.taskId) {
+      const task = db().tasks[cur.taskId];
+      if (task && !task.deletedAt && !task.doneAt) actions.toggleTask(task.id);
+    }
+  },
+
+  /** Take over a timer state changed outside the app (widget / notification). */
+  adoptTimer(timer: TimerState | null, ended: { completed: boolean; focusedMin: number } | null) {
+    if (ended && timer) {
+      const minutes = ended.completed ? timer.durationMin : Math.max(0, Math.round(ended.focusedMin));
+      t(
+        (tx) => {
+          if (minutes >= 1 && !tx.get("sessions", timer.sessionId)) {
+            const s: Session = {
+              ...fresh(timer.sessionId),
+              label: timer.label,
+              taskId: timer.taskId,
+              startedAt: new Date(timer.startedMs).toISOString(),
+              endedAt: tx.now,
+              minutes,
+              completed: ended.completed,
+            };
+            tx.put("sessions", s);
+          }
+          tx.setTimer(null);
+        },
+        { toast: ended.completed ? `Klaar · ${timer.durationMin} min ${timer.label}` : undefined },
+      );
+      return;
+    }
+    t((tx) => tx.setTimer(timer));
+  },
+
+  // ---- Settings ------------------------------------------------------------
   updateSettings(patch: Partial<Settings>) {
-    set((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+    t((tx) => tx.setSettings(patch));
   },
-  updateTheme(patch: Partial<ThemePrefs>) {
-    set((s) => ({ ...s, settings: { ...s.settings, theme: { ...s.settings.theme, ...patch } } }));
+
+  setTheme(patch: Partial<ThemePrefs>) {
+    t((tx) => tx.setSettings({ theme: { ...tx.settings().theme, ...patch } }));
   },
-  setEnergy(energy: EnergyLevel) {
-    set((s) => ({ ...s, settings: { ...s.settings, energy } }));
+
+  setTabs(tabs: TabId[]) {
+    const clean = [...new Set(tabs.filter((x) => x !== "meer"))].slice(0, 4);
+    t((tx) => tx.setSettings({ tabs: clean }));
   },
-  setMood(mood: Mood) {
-    set((s) => ({ ...s, settings: { ...s.settings, mood } }));
+
+  setEnergy(energy: Settings["energy"]) {
+    t((tx) => tx.setSettings({ energy }));
   },
-  setOnboarded(onboarded: boolean) {
-    set((s) => ({ ...s, settings: { ...s.settings, onboarded } }));
+
+  // ---- Trash & data --------------------------------------------------------
+  restore(coll: CollName, id: ID) {
+    t((tx) => tx.restore(coll, id), { toast: "Teruggezet" });
   },
-  resetWeights() {
-    set((s) => ({ ...s, engineWeights: { ...seedState().engineWeights } }));
+
+  /** "Definitief verwijderen": back-date the tombstone so housekeeping drops it after sync. */
+  purge(coll: CollName, id: ID) {
+    t((tx) => {
+      const d = tx.get(coll, id);
+      if (d?.deletedAt) tx.put(coll, { ...d, deletedAt: SEED_TIME });
+    });
   },
-  // Remove every seeded "DEMO:" item across the app, in one shot.
-  clearDemoData() {
-    const isDemo = (t: string) => t.trim().toUpperCase().startsWith("DEMO:");
-    set((s) => ({
-      ...s,
-      tasks: s.tasks.filter((t) => !isDemo(t.title)),
-      habits: s.habits.filter((h) => !isDemo(h.name)),
-      challenges: s.challenges.filter((c) => !isDemo(c.title)),
-      bossBattles: s.bossBattles.filter((b) => !isDemo(b.title)),
-      weekPlanner: { ...s.weekPlanner, blocks: s.weekPlanner.blocks.filter((b) => !b.demo && !isDemo(b.title)) },
-    }));
-  },
-  resetAll() {
-    set(() => ({ ...seedState(), hydrated: true, syncStatus: store.getState().syncStatus }));
-  },
-  importState(data: Partial<AppState>) {
-    // migrate() backfills fields added since the backup was exported; keep the
-    // live sync status — importing shouldn't flip the badge back to "local".
-    set(() => ({ ...seedState(), ...(migrate(data) ?? {}), hydrated: true, syncStatus: store.getState().syncStatus }));
+
+  undo() {
+    store.undo();
   },
 };
 
-export type Actions = typeof actions;
+/** The occurrence for a key, using the current db (UI helper). */
+export function occurrenceByKey(key: string) {
+  return findOccurrence(db(), key);
+}
+
+export const todayDateKey = () => dateKey(new Date());

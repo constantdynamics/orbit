@@ -1,13 +1,58 @@
-import type { EngineSnapshot } from "@/domain/engine/candidates";
-import type { AppState, Task } from "@/domain/types";
+// Memoised derivations over the db. Collections are replaced (not mutated) on
+// every write, so object identity is a safe cache key.
+import { occurrencesBetween, type AgendaSource } from "@/domain/agenda";
+import type { Collections, DateKey, Occurrence } from "@/domain/types";
 
-export function selectEngineSnapshot(s: AppState): EngineSnapshot {
-  return { tasks: s.tasks, habits: s.habits, weekPlan: s.weekPlan, history: s.history, settings: s.settings };
+const occCache = new WeakMap<object, Map<string, Occurrence[]>>();
+
+/** Cache key object for the four collections the agenda reads. */
+const agendaKeys = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, object>>>>();
+function agendaToken(src: AgendaSource): object {
+  let a = agendaKeys.get(src.moments);
+  if (!a) agendaKeys.set(src.moments, (a = new WeakMap()));
+  let b = a.get(src.exceptions);
+  if (!b) a.set(src.exceptions, (b = new WeakMap()));
+  let c = b.get(src.categories);
+  if (!c) b.set(src.categories, (c = new WeakMap()));
+  let tok = c.get(src.prepChecks);
+  if (!tok) c.set(src.prepChecks, (tok = {}));
+  return tok;
 }
 
-export const selectOpenTasks = (s: AppState): Task[] =>
-  s.tasks.filter((t) => !t.completed).sort((a, b) => a.order_index - b.order_index);
+export function occurrencesRange(db: AgendaSource, from: DateKey, to: DateKey): Occurrence[] {
+  const tok = agendaToken(db);
+  let m = occCache.get(tok);
+  if (!m) occCache.set(tok, (m = new Map()));
+  const key = `${from}|${to}`;
+  let v = m.get(key);
+  if (!v) {
+    v = occurrencesBetween(db, from, to);
+    m.set(key, v);
+  }
+  return v;
+}
 
-export function selectTodayActivities(s: AppState, dayIndex: number) {
-  return (s.weekPlan?.activities ?? []).filter((a) => a.dayIndex === dayIndex);
+export function occurrencesForDay(db: AgendaSource, date: DateKey): Occurrence[] {
+  return occurrencesRange(db, date, date);
+}
+
+export const liveValues = <T extends { deletedAt: string | null }>(rec: Record<string, T>): T[] =>
+  Object.values(rec).filter((d) => !d.deletedAt);
+
+export function sortedLists(db: Collections) {
+  return liveValues(db.lists).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "nl"));
+}
+
+export function sortedCategories(db: Collections) {
+  return liveValues(db.categories).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "nl"));
+}
+
+/** Everything in the trash (tombstoned within the last 30 days), newest first. */
+export function trashItems(db: Collections) {
+  const cutoff = Date.now() - 30 * 86_400_000;
+  const out: { coll: "tasks" | "moments" | "lists"; id: string; title: string; deletedAt: string }[] = [];
+  for (const x of Object.values(db.tasks)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "tasks", id: x.id, title: x.title, deletedAt: x.deletedAt });
+  for (const x of Object.values(db.moments)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "moments", id: x.id, title: x.title, deletedAt: x.deletedAt });
+  for (const x of Object.values(db.lists)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "lists", id: x.id, title: x.name, deletedAt: x.deletedAt });
+  return out.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
 }

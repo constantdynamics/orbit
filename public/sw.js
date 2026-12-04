@@ -1,7 +1,8 @@
 // Orbit service worker — scope-relative (basePath-safe).
-// HTML/navigations: network-first (online always serves the latest build,
-// falls back to cache when offline). Hashed assets: stale-while-revalidate.
-const CACHE = "orbit-v2";
+// HTML/navigations: network-first and revalidated (online always serves the
+// latest build, falls back to cache when offline). Hashed assets and the
+// versioned icon sprite: stale-while-revalidate.
+const CACHE = "orbit-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -31,7 +32,9 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         const cache = await caches.open(CACHE);
         try {
-          const res = await fetch(req);
+          // Revalidate with the server every time (GitHub Pages sends max-age=600,
+          // which would otherwise hide a fresh deploy for up to ten minutes).
+          const res = await fetch(req.url, { cache: "no-cache", credentials: "same-origin" });
           if (res && res.status === 200) cache.put(req, res.clone());
           return res;
         } catch {
@@ -54,6 +57,27 @@ self.addEventListener("fetch", (event) => {
         })
         .catch(() => cached);
       return cached || network;
+    })(),
+  );
+});
+
+// Reminder notifications (shown by the page via registration.showNotification):
+// a tap focuses an open Orbit window or opens one, on the route in data.route.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const route = (event.notification.data && event.notification.data.route) || "/vandaag";
+  const target = new URL(`./#${route}`, self.registration.scope).href;
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of wins) {
+        if (w.url.startsWith(self.registration.scope)) {
+          await w.focus();
+          w.postMessage({ type: "orbit:navigate", route });
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
     })(),
   );
 });

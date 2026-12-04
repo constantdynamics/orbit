@@ -1,0 +1,155 @@
+// Local persistence: the whole db as one JSON blob (debounced, flushed on
+// pagehide), plus the sync outbox. On first run it migrates the v1 blob.
+import { migrateV1, type MigrationReport } from "@/domain/migrate-v1";
+import { emptyCollections, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
+import type { Collections } from "@/domain/types";
+import type { OutboxKey } from "./store";
+
+export const KEYS = {
+  db: "orbit:v2:db",
+  outbox: "orbit:v2:outbox",
+  sync: "orbit:v2:sync",
+  v1: "orbit:state:v1",
+} as const;
+
+const DAY = 86_400_000;
+const TOMBSTONE_TTL = 30 * DAY;
+const HISTORY_TTL = 60 * DAY;
+
+function read<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function write(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type Stored = { schema: number; db: Collections };
+
+/** Make any stored/remote-shaped db safe to use (missing collections, new settings fields). */
+export function normalizeDb(raw: Partial<Collections> | null | undefined): Collections {
+  const base = emptyCollections();
+  if (!raw || typeof raw !== "object") return base;
+  const pick = <K extends keyof Collections>(k: K): Collections[K] =>
+    raw[k] && typeof raw[k] === "object" ? (raw[k] as Collections[K]) : base[k];
+  const db: Collections = {
+    tasks: pick("tasks"),
+    lists: { ...base.lists, ...pick("lists") },
+    categories: { ...base.categories, ...pick("categories") },
+    moments: pick("moments"),
+    exceptions: pick("exceptions"),
+    prepChecks: pick("prepChecks"),
+    dayPlans: pick("dayPlans"),
+    sessions: pick("sessions"),
+    meta: {
+      settings: { ...base.meta.settings, ...(raw.meta?.settings ?? {}), ...normalizeSettings(raw.meta?.settings) },
+      timer: raw.meta?.timer ?? base.meta.timer,
+    },
+  };
+  return db;
+}
+
+/** Drop long-dead tombstones and old per-day records (never ones still waiting to sync). */
+export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()): Collections {
+  const prune = <T extends { id: string; deletedAt: string | null; updatedAt: string }>(
+    coll: string,
+    rec: Record<string, T>,
+    extra?: (d: T) => boolean,
+  ): Record<string, T> => {
+    let changed = false;
+    const out: Record<string, T> = {};
+    for (const [id, d] of Object.entries(rec)) {
+      const dead = d.deletedAt && now - Date.parse(d.deletedAt) > TOMBSTONE_TTL;
+      const old = extra?.(d) ?? false;
+      if ((dead || old) && !outbox.has(`${coll}/${id}`)) {
+        changed = true;
+        continue;
+      }
+      out[id] = d;
+    }
+    return changed ? out : rec;
+  };
+  const oldDay = (d: { updatedAt: string }) => now - Date.parse(d.updatedAt) > HISTORY_TTL;
+  return {
+    ...db,
+    tasks: prune("tasks", db.tasks),
+    lists: prune("lists", db.lists),
+    categories: prune("categories", db.categories),
+    moments: prune("moments", db.moments),
+    exceptions: prune("exceptions", db.exceptions, oldDay),
+    prepChecks: prune("prepChecks", db.prepChecks, oldDay),
+    dayPlans: prune("dayPlans", db.dayPlans, oldDay),
+    sessions: prune("sessions", db.sessions),
+  };
+}
+
+export type BootResult = { db: Collections; outbox: Set<OutboxKey>; migration: MigrationReport | null; fresh: boolean };
+
+export function loadLocal(): BootResult {
+  const outbox = new Set<OutboxKey>(read<OutboxKey[]>(KEYS.outbox) ?? []);
+  const stored = read<Stored>(KEYS.db);
+  if (stored?.db) {
+    return { db: housekeep(normalizeDb(stored.db), outbox), outbox, migration: null, fresh: false };
+  }
+  const v1 = read<unknown>(KEYS.v1);
+  const migrated = v1 ? migrateV1(v1) : null;
+  if (migrated) {
+    const db = normalizeDb(migrated.collections);
+    // Everything migrated is new to the cloud.
+    for (const coll of ["tasks", "lists", "categories", "moments", "sessions"] as const) {
+      for (const id of Object.keys(db[coll])) outbox.add(`${coll}/${id}`);
+    }
+    outbox.add("settings/settings");
+    write(KEYS.db, { schema: SCHEMA_VERSION, db });
+    write(KEYS.outbox, [...outbox]);
+    return { db, outbox, migration: migrated.report, fresh: false };
+  }
+  return { db: emptyCollections(), outbox, migration: null, fresh: true };
+}
+
+/** Debounced writer for the db blob + outbox. */
+export function createLocalWriter(mirror?: (json: string) => void, debounceMs = 300) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pending: { db: Collections; outbox: Set<string> } | null = null;
+
+  const flush = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (!pending) return;
+    const json = JSON.stringify({ schema: SCHEMA_VERSION, db: pending.db });
+    try {
+      localStorage.setItem(KEYS.db, json);
+      localStorage.setItem(KEYS.outbox, JSON.stringify([...pending.outbox]));
+    } catch {
+      /* quota: the native mirror still has it */
+    }
+    mirror?.(json);
+    pending = null;
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+  }
+
+  return {
+    schedule(db: Collections, outbox: Set<string>) {
+      pending = { db, outbox };
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(flush, debounceMs);
+    },
+    flush,
+  };
+}

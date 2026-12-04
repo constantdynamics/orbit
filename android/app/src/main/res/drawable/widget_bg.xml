@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget root: rounded outline for clipping / launch animation (colour = default "ruimte" bg). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/orbit_bg" />
+    <corners android:radius="@dimen/widget_radius" />
+</shape>

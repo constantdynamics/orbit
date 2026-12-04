@@ -2,8 +2,12 @@ import type { NextConfig } from "next";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-// basePath for GitHub Pages project sites (e.g. /orbit). Empty in dev.
-const basePath = process.env.PAGES_BASE_PATH || "";
+// Build target: "web" (GitHub Pages, service worker) or "native" (Capacitor APK:
+// served from https://localhost/, no basePath, no service worker).
+const target = process.env.ORBIT_TARGET === "native" ? "native" : "web";
+
+// basePath for GitHub Pages project sites (e.g. /orbit). Empty in dev and native.
+const basePath = target === "native" ? "" : process.env.PAGES_BASE_PATH || "";
 
 // Build stamp: semver from package.json + short git SHA + build date.
 // Shown in the app (Settings) so a live deploy is verifiable at a glance.
@@ -28,6 +32,7 @@ const nextConfig: NextConfig = {
   eslint: { ignoreDuringBuilds: true },
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
+    NEXT_PUBLIC_TARGET: target,
     NEXT_PUBLIC_APP_VERSION: version,
     NEXT_PUBLIC_BUILD_SHA: gitSha(),
     NEXT_PUBLIC_BUILD_DATE: new Date().toISOString().slice(0, 10),

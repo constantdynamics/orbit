@@ -1,275 +1,296 @@
 // ============================================================================
-// Orbit domain types — single source of truth. Pure types, no React/runtime.
+// Orbit v2 — domain types. Single source of truth; pure types, no runtime.
+//
+// Model in one breath:
+//   • Taken (tasks) live in smart lists by date (Vandaag / Binnenkort / Ooit)
+//     and optionally in an own list (Werk, Privé, Boodschappen, …).
+//   • De agenda is one concept — a Moment — that is either a routine (fixed
+//     repeating week, by weekday) or a one-off on a date. Exceptions change or
+//     skip one occurrence of a routine. Every moment can carry prep steps that
+//     fire reminders before it starts.
+//   • A DayPlan is the morning proposal that fills free time with tasks.
+//   • Everything synced is a Doc (id + updatedAt + optional deletedAt tombstone).
 // ============================================================================
 
-// ---- Tasks ----
-export type TaskPriority = "high" | "medium" | "low";
-export type RecurringType = "none" | "daily" | "weekly" | "monthly";
+export type ID = string;
+/** Local calendar date, "YYYY-MM-DD". Never derived from toISOString() (UTC). */
+export type DateKey = string;
+/** Local wall-clock time, "HH:MM" (24h). */
+export type HHMM = string;
+/** Full ISO-8601 timestamp (UTC), for ordering and sync. */
+export type ISODateTime = string;
+/** 0 = maandag … 6 = zondag. */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-export type Task = {
-  id: string;
+/** Every synced record. `deletedAt` set ⇒ tombstone (prullenbak), purged after 30 days. */
+export type DocMeta = {
+  id: ID;
+  createdAt: ISODateTime;
+  updatedAt: ISODateTime;
+  deletedAt: ISODateTime | null;
+};
+
+/** Phosphor duotone icon name (see domain/icons.ts for the bundled set). */
+export type IconName = string;
+
+// ---- Tasks -----------------------------------------------------------------
+
+/** 1 = hoog, 2 = normaal, 3 = laag. null = geen prioriteit gekozen. */
+export type Priority = 1 | 2 | 3;
+export type Energy = "low" | "medium" | "high";
+
+export type RecurrenceFreq = "daily" | "weekdays" | "weekly" | "monthly";
+export type Recurrence = {
+  freq: RecurrenceFreq;
+  /** every N days/weeks/months (≥1) */
+  interval: number;
+  /** weekly only: which weekdays; empty ⇒ weekday of the current due date */
+  byWeekday?: Weekday[];
+};
+
+export type ChecklistItem = { id: ID; title: string; done: boolean };
+
+export type Task = DocMeta & {
   title: string;
-  description: string;
-  priority: TaskPriority;
-  completed: boolean;
-  deadline: string | null; // ISO
-  timeslot: string | null; // "HH:mm"
-  recurring: RecurringType;
-  parent_id: string | null;
-  subtasks: Task[];
-  order_index: number;
-  created_at: string; // ISO
-  estimatedMinutes: number | null;
-  linkedHabitId: string | null;
-};
-
-// ---- Habits ----
-export type TrophyLevel = "bronze" | "silver" | "gold" | "diamond";
-export type Trophy = { level: TrophyLevel; name: string; requiredDays: number; emoji: string };
-
-export type RacePosition = { value: number; label: string; isPersonalRecord: boolean; isCurrent: boolean };
-export type RaceData = {
-  positions: RacePosition[];
-  currentPosition: number;
-  totalPositions: number;
-  nextTarget?: { value: number; position: number };
-};
-
-export type BattleEntry = { timestamp: number; result: "good" | "bad" };
-export type BattleDayData = { good: number; bad: number; entries: BattleEntry[] };
-export type BattlePreset = { category: string; name: string; question: string; icon: string };
-
-export type HabitCategory =
-  | "sport" | "mentaal" | "gezondheid" | "productiviteit" | "sociaal" | "overig";
-
-export type Habit = {
-  id: string;
-  name: string;
-  icon: string;
-  color: string;
-  streak: number;
-  weekly: boolean[]; // length 7, ma..zo
-  goal: number; // days per week
-  archived: boolean;
-  reminder_time: string | null;
-  scheduled_time: string | null;
-  streak_freezes: number;
-  milestones_reached: number[];
-  streak_history: number[];
-  personal_record: number;
-  // Battle mode
-  battle_mode: boolean;
-  battle_question: string | null;
-  battle_cooldown_minutes: number;
-  battle_cooldown_end: number | null;
-  battle_today: BattleDayData;
-  battle_history: Record<string, BattleDayData>;
-  category: HabitCategory;
-  flexibleGoal: boolean;
-  last_done: string | null; // ISO date of last completion (engine signal)
-  // Monday date-key ("YYYY-MM-DD") of the week `weekly` belongs to.
-  // null = legacy/new habit: the next rollover check adopts the current week
-  // without clearing, so existing checkmarks survive the upgrade.
-  week_anchor: string | null;
-};
-
-// ---- Planning ----
-export type ActivityType =
-  | "hardlopen" | "gym" | "zwemmen" | "fietsen" | "yoga"
-  | "voetbal" | "tennis" | "wandelen" | "groepsles" | "anders";
-export type DaySlot = "ochtend" | "middag" | "avond";
-
-export type PrepStep = {
-  id: string;
-  label: string;
-  offsetMinutes: number; // minutes before activity start
-  duration: number;
-  done: boolean;
-};
-
-export type PlannedActivity = {
-  id: string;
-  activity: ActivityType;
-  customName?: string;
-  day: string; // "Maandag"
-  dayIndex: number; // 0=ma..6=zo
-  slot: DaySlot;
-  startTime: string; // "HH:mm"
-  durationMinutes: number;
-  prepSteps: PrepStep[];
   notes: string;
+  /** Own list (Werk, Privé, Boodschappen, …). null ⇒ only in the smart lists. */
+  listId: ID | null;
+  priority: Priority | null;
+  /** Planned/due date. null ⇒ "Ooit". */
+  due: DateKey | null;
+  /** Optional time on the due date. */
+  dueTime: HHMM | null;
+  estimateMin: number | null;
+  energy: Energy | null;
+  recurrence: Recurrence | null;
+  checklist: ChecklistItem[];
+  doneAt: ISODateTime | null;
+  /** Manual order inside a list (ascending). */
+  order: number;
 };
 
-export type WeekPlan = { id: string; weekLabel: string; activities: PlannedActivity[]; createdAt: string };
+export type ListKind = "tasks" | "shopping";
+export type TaskList = DocMeta & {
+  name: string;
+  icon: IconName;
+  /** Hex colour; null ⇒ follow palette accent. */
+  color: string | null;
+  kind: ListKind;
+  order: number;
+};
 
-// ---- Week planner ("De week van") ----
-// A recurring "template week" laid out as a visual grid. Blocks repeat by day-of-week.
-export type WeekSummaryMode = "none" | "hours" | "day";
-export type WeekCategory = {
-  id: string;
+/** Smart lists are derived (not stored). */
+export type SmartListId = "vandaag" | "binnenkort" | "ooit";
+
+// ---- Agenda ----------------------------------------------------------------
+
+export type Category = DocMeta & {
   name: string;
   color: string; // hex
-  icon: string;
-  summary: WeekSummaryMode; // how it surfaces in the top badges
+  icon: IconName;
+  order: number;
 };
-export type WeekBlock = {
-  id: string;
-  day: number; // 0=ma .. 6=zo
-  start: string; // "HH:mm"
-  end: string; // "HH:mm"
+
+export type PrepStep = {
+  id: ID;
   title: string;
-  categoryId: string;
-  icon: string;
-  color: string | null; // optional per-block override of the category color
+  /** Minutes before the moment starts (0 = at start). */
+  offsetMin: number;
+  /** Send a reminder notification when this step is due. */
+  remind: boolean;
+};
+
+type MomentBase = DocMeta & {
+  title: string;
+  categoryId: ID | null;
+  icon: IconName | null;
+  /** Hex override; null ⇒ category colour. */
+  color: string | null;
+  start: HHMM;
+  /** end <= start ⇒ ends the next day (e.g. slapen 23:00–07:00). */
+  end: HHMM;
   allDay: boolean;
-  recurring: boolean;
-  demo: boolean;
+  notes: string;
+  prep: PrepStep[];
+  /** Reminder at the start time itself. */
+  remindAtStart: boolean;
 };
-export type WeekPlannerState = {
+
+/** Fixed repeating week: occurs on the listed weekdays, every week. */
+export type RoutineMoment = MomentBase & {
+  kind: "routine";
+  weekdays: Weekday[];
+  /** Optional validity window (inclusive). */
+  from: DateKey | null;
+  until: DateKey | null;
+};
+
+/** One-off appointment on a specific date. */
+export type OnceMoment = MomentBase & {
+  kind: "once";
+  date: DateKey;
+};
+
+export type Moment = RoutineMoment | OnceMoment;
+
+/** Changes one occurrence of a routine ("alleen deze week"). */
+export type MomentException = DocMeta & {
+  momentId: ID;
+  /** The original occurrence date this exception applies to. */
+  date: DateKey;
+  skip: boolean;
+  /** Overrides for this occurrence (moving to another date/time is allowed). */
+  change: {
+    date?: DateKey;
+    start?: HHMM;
+    end?: HHMM;
+    title?: string;
+    notes?: string;
+  } | null;
+};
+
+/** Done-state of prep steps for one occurrence. id = occurrence key. */
+export type PrepCheck = DocMeta & {
+  /** Step ids that are done. */
+  done: ID[];
+};
+
+/** A concrete, dated instance of a Moment (derived; never stored). */
+export type Occurrence = {
+  /** `${momentId}@${originalDate}` — stable across exception moves. */
+  key: string;
+  momentId: ID;
+  kind: Moment["kind"];
+  /** The date it actually happens on (after exceptions). */
+  date: DateKey;
+  originalDate: DateKey;
+  title: string;
+  icon: IconName | null;
+  color: string;
+  categoryId: ID | null;
+  allDay: boolean;
+  start: HHMM;
+  end: HHMM;
+  /** Epoch ms in local time. */
+  startMs: number;
+  endMs: number;
+  notes: string;
+  prep: PrepStep[];
+  prepDone: ID[];
+  remindAtStart: boolean;
+  /** True when an exception changed this occurrence. */
+  changed: boolean;
+};
+
+// ---- Day plan (morning proposal) ------------------------------------------
+
+export type PlanItemKind = "task" | "focus" | "break";
+export type PlanItem = {
+  id: ID;
+  kind: PlanItemKind;
+  taskId: ID | null;
+  title: string;
+  start: HHMM;
+  durationMin: number;
+};
+
+export type DayPlan = DocMeta & {
+  /** id === date */
+  date: DateKey;
+  status: "draft" | "accepted" | "dismissed";
+  items: PlanItem[];
+};
+
+// ---- Timer -----------------------------------------------------------------
+
+/** The one running/paused timer (synced singleton; null = no timer). */
+export type TimerState = {
+  /** Session id that will be written when the timer ends. */
+  sessionId: ID;
   label: string;
-  blocks: WeekBlock[];
-  categories: WeekCategory[];
+  icon: IconName | null;
+  taskId: ID | null;
+  occurrenceKey: string | null;
+  durationMin: number;
+  status: "running" | "paused";
+  /** Epoch ms when it started (first start). */
+  startedMs: number;
+  /** Running: epoch ms when it ends. Paused: ignored. */
+  endsMs: number;
+  /** Paused: ms left. Running: ignored. */
+  remainingMs: number;
 };
 
-// ---- Timer ----
-export type TimerMode = "focus" | "pomodoro" | "break";
-export type TimerSession = {
-  id: string;
-  mode: TimerMode;
+export type Session = DocMeta & {
+  label: string;
+  taskId: ID | null;
+  startedAt: ISODateTime;
+  endedAt: ISODateTime;
+  /** Minutes actually focused. */
   minutes: number;
-  taskId: string | null;
-  label: string | null;
-  completedAt: string; // ISO
+  completed: boolean;
 };
 
-// ---- Gamification ----
-export type Challenge = {
-  id: string;
-  title: string;
-  description: string;
-  icon: string;
-  target: number;
-  progress: number;
-  deadline: string | null;
-  createdAt: string;
-  done: boolean;
-};
-export type BossStep = { id: string; label: string; done: boolean };
-export type BossBattle = {
-  id: string;
-  title: string;
-  description: string;
-  icon: string;
-  steps: BossStep[];
-  createdAt: string;
-};
-export type DailyChallengeProgress = {
-  dateKey: string;
-  challengeId: string;
-  progress: number;
-  target: number;
-};
+// ---- Settings ----------------------------------------------------------------
 
-// ---- Context / engine ----
-export type EnergyLevel = "low" | "medium" | "high";
-export type TimeOfDay = "ochtend" | "middag" | "avond" | "nacht";
-export type Mood = "good" | "neutral" | "no_zin";
+export type TabId =
+  | "vandaag" | "week" | "planning" | "taken" | "lijsten"
+  | "focus" | "instellingen" | "meer";
 
-export type WeatherSummary = "good" | "ok" | "bad";
-export type WeatherSnapshot = {
-  tempC: number;
-  precipitationMm: number;
-  isDay: boolean;
-  code: number;
-  summary: WeatherSummary;
-  fetchedAt: string; // ISO
-};
+export type ThemeBase = "ruimte" | "amoled";
 
-export type UserContext = {
-  now: string; // ISO
-  availableMinutes: number;
-  timeOfDay: TimeOfDay;
-  dayOfWeek: number; // 0=ma..6=zo
-  energy: EnergyLevel;
-  mood: Mood;
-  weather?: WeatherSnapshot;
-};
-
-export type ScoreFactor =
-  | "timeFit" | "urgency" | "habitNeed" | "energyMatch"
-  | "timeOfDayFit" | "weatherFit" | "variety" | "mood";
-export type EngineWeights = Record<ScoreFactor, number>;
-
-export type SuggestionKind = "task" | "habit" | "activity" | "fallback";
-export type Suggestion = {
-  id: string;
-  kind: SuggestionKind;
-  refId: string | null;
-  title: string;
-  icon: string;
-  estimatedMinutes: number | null;
-  score: number;
-  breakdown: Partial<Record<ScoreFactor, number>>;
-  dominantFactor: ScoreFactor;
-  reason: string;
-  checklist?: string[];
-  suggestedTimerMinutes?: number;
-};
-
-// ---- History ----
-export type HistoryEventType =
-  | "habit_done" | "task_done" | "suggestion_accepted"
-  | "suggestion_rejected" | "timer_completed" | "activity_done";
-export type HistoryEvent = {
-  id: string;
-  at: string; // ISO
-  type: HistoryEventType;
-  refId: string | null;
-  kind?: SuggestionKind;
-  timeOfDay?: TimeOfDay;
-};
-
-// ---- Settings / theme ----
-export type ThemeMode = "dark" | "light" | "auto";
 export type ThemePrefs = {
-  mode: ThemeMode;
-  accent: string;
-  accent2: string;
-  customAccent: string;
-  customAccent2: string;
-  compactView: boolean;
+  base: ThemeBase;
+  /** Palette preset id, or "custom" ⇒ use `custom`. */
+  palette: string;
+  /** Two own colours (hex) used when palette === "custom". */
+  custom: [string, string];
+  /** Larger text (accessibility). */
+  textScale: 1 | 1.1 | 1.2;
 };
+
 export type Settings = {
-  energy: EnergyLevel;
-  mood: Mood;
-  weatherEnabled: boolean;
-  coords: { lat: number; lon: number } | null;
-  notificationsEnabled: boolean;
+  /** Bottom tabs, in order. "meer" is always appended last by the shell. */
+  tabs: TabId[];
+  /** Wide screens: what the side panel shows. */
+  sidePanel: TabId | "auto";
   theme: ThemePrefs;
+  /** The day window used by the day planner and wind-down. */
+  wake: HHMM;
+  sleep: HHMM;
+  morningPlan: { enabled: boolean; time: HHMM };
+  focusMinutes: number;
+  breakMinutes: number;
+  /** Evening wind-down steps before `sleep` (shown in Planning; reminders optional). */
+  winddown: { enabled: boolean; remind: boolean };
+  notify: {
+    enabled: boolean;
+    prep: boolean;
+    start: boolean;
+    timer: boolean;
+    morning: boolean;
+  };
+  /** Last energy the user picked in Nu (null = infer from time of day). */
+  energy: Energy | null;
   onboarded: boolean;
-  hiddenTabs: string[]; // TabIds the user has switched off in the bottom nav
 };
 
-// ---- App state ----
-export type SyncStatus = "local" | "syncing" | "synced" | "offline";
-export type AppState = {
-  version: number;
-  hydrated: boolean;
-  syncStatus: SyncStatus;
-  tasks: Task[];
-  habits: Habit[];
-  weekPlan: WeekPlan | null;
-  weekPlanner: WeekPlannerState;
-  timerSessions: TimerSession[];
-  challenges: Challenge[];
-  bossBattles: BossBattle[];
-  dailyChallengeProgress: DailyChallengeProgress | null;
-  history: HistoryEvent[];
-  engineWeights: EngineWeights;
-  settings: Settings;
+// ---- Collections & sync ----------------------------------------------------
+
+export type SettingsDoc = DocMeta & Settings;
+export type TimerDoc = DocMeta & { timer: TimerState | null };
+
+export type Collections = {
+  tasks: Record<ID, Task>;
+  lists: Record<ID, TaskList>;
+  categories: Record<ID, Category>;
+  moments: Record<ID, Moment>;
+  exceptions: Record<ID, MomentException>;
+  prepChecks: Record<ID, PrepCheck>;
+  dayPlans: Record<ID, DayPlan>;
+  sessions: Record<ID, Session>;
+  /** Singletons, keyed by fixed ids "settings" / "timer". */
+  meta: { settings: SettingsDoc; timer: TimerDoc };
 };
 
-// ---- Sync / persistence ----
-export type SyncEntity =
-  | "tasks" | "habits" | "planned_activities" | "timer_sessions"
-  | "challenges" | "boss_battles" | "history_events" | "space_settings";
+export type CollName = Exclude<keyof Collections, "meta"> | "settings" | "timer";
