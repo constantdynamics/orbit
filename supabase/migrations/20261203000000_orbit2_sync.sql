@@ -122,16 +122,20 @@ end $$;
 create or replace function public.orbit2_make_code(p_space uuid, p_secret text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
+  -- 32 symbols (no I, O, 0, 1), so "byte % 32" is unbiased.
   v_alpha text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   v_code text;
+  v_bytes bytea;
   i int;
 begin
   perform orbit2.check_key(p_space, p_secret);
   delete from orbit2.pair_codes where expires_at < now() or space_id = p_space;
   loop
+    -- Strong randomness from gen_random_uuid(); bytes 0-5 and 9-10 carry no version/variant bits.
+    v_bytes := uuid_send(gen_random_uuid());
     v_code := '';
-    for i in 1..8 loop
-      v_code := v_code || substr(v_alpha, 1 + floor(random() * length(v_alpha))::int, 1);
+    foreach i in array array[0, 1, 2, 3, 4, 5, 9, 10] loop
+      v_code := v_code || substr(v_alpha, 1 + get_byte(v_bytes, i) % 32, 1);
     end loop;
     exit when not exists (select 1 from orbit2.pair_codes where code = v_code);
   end loop;
@@ -144,6 +148,7 @@ create or replace function public.orbit2_redeem_code(p_code text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare r record;
 begin
+  delete from orbit2.pair_codes where expires_at < now();
   delete from orbit2.pair_codes
    where code = upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) and expires_at > now()
   returning space_id, secret into r;

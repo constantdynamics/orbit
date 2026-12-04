@@ -156,7 +156,7 @@ export function SyncSection({ pair }: { pair: { s: string; k: string } | null })
               <>
                 <p className="m-0 text-sm text-text2">Of typ deze code op het andere apparaat:</p>
                 <p className="m-0 display tnum text-3xl font-semibold tracking-widest">{show.code}</p>
-                <p className="m-0 text-xs text-text3">15 minuten geldig, één keer te gebruiken</p>
+                <p className="m-0 text-xs text-text3">10 minuten geldig, één keer te gebruiken</p>
               </>
             ) : null}
             <p className="m-0 text-xs text-text3 max-w-80">Deel deze code alleen met je eigen apparaten: wie hem heeft, kan je gegevens zien.</p>
