@@ -1,0 +1,4 @@
+/* Meer and the settings sections (package D).
+   Imported by src/app/globals.css into @layer components: Tailwind utilities win over
+   these rules, and these rules win over Tailwind preflight. Use the kit tokens
+   (var(--surface), var(--accent-soft), …); no coloured glows (DECISIONS 2). */

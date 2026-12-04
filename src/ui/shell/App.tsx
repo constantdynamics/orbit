@@ -117,10 +117,11 @@ export function App() {
   if (!hydrated) return <BootScreen />;
 
   const side = companions(route.tab, settings.sidePanel, columns);
-  const showDock = !!timer && route.tab !== "focus" && route.tab !== "vandaag";
+  // Vandaag (main or companion) and Focus show the running timer themselves: no second timer.
+  const showDock = !!timer && route.tab !== "focus" && route.tab !== "vandaag" && !side.includes("vandaag");
   return (
-    <div className="app" data-columns={columns}>
-      <a href="#main" className="sr-only focus:not-sr-only" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
+    <div className="app" data-columns={columns} data-dock={showDock ? "true" : undefined}>
+      <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Naar de inhoud
       </a>
       {columns > 1 ? <Sidebar tabs={tabs} active={route.tab} /> : null}

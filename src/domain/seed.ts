@@ -11,7 +11,8 @@ export const SEED_TIME: ISODateTime = "2000-01-01T00:00:00.000Z";
 export const defaultSettings: Settings = {
   tabs: ["vandaag", "week", "planning", "taken"],
   sidePanel: "auto",
-  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#9B8CFF", "#5DE4F0"], textScale: 1 },
+  // Own colours start as the default palette (Aurora) so switching to them changes nothing at first.
+  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#4BE3B0", "#A78BFA"], textScale: 1 },
   wake: "07:00",
   sleep: "23:00",
   morningPlan: { enabled: true, time: "07:30" },
