@@ -141,14 +141,14 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
             .map((g) => {
               const head = groupTitle(g, smart, today);
               return (
-                <section key={g.id} aria-label={head?.text ?? title}>
+                <div key={g.id} role={head ? "group" : undefined} aria-label={head?.text}>
                   {head ? <h3 className={cx("label mb-1", head.danger && "text-danger")}>{head.text}</h3> : null}
                   <div className="divide">
                     {g.tasks.map((t) => (
                       <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} onSwiped={hint ? dismissHint : undefined} />
                     ))}
                   </div>
-                </section>
+                </div>
               );
             })}
           {hint ? (
