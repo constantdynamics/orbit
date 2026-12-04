@@ -1,0 +1,242 @@
+"use client";
+import { useState } from "react";
+import { DAY_SHORT, todayKey } from "@/domain/dates";
+import { newId } from "@/domain/ids";
+import { CATEGORY_IDS } from "@/domain/seed";
+import type { DateKey, DocMeta, HHMM, Moment, OnceMoment, PrepStep, RoutineMoment, Weekday } from "@/domain/types";
+import { actions } from "@/store/actions";
+import { useDb } from "@/store/hooks";
+import { sortedCategories } from "@/store/selectors";
+import { Button, Chip, cx, Field, Icon, IconButton, Segmented, Sheet, SwitchRow } from "@/ui/kit";
+import { IconPicker } from "@/ui/kit/IconPicker";
+
+export type MomentDraftSeed = { kind?: "routine" | "once"; date?: DateKey; start?: HHMM; end?: HHMM; weekdays?: Weekday[]; title?: string };
+
+export const PREP_OFFSETS: { value: number; label: string }[] = [
+  { value: 0, label: "Bij de start" },
+  { value: 5, label: "5 min ervoor" },
+  { value: 10, label: "10 min ervoor" },
+  { value: 15, label: "15 min ervoor" },
+  { value: 30, label: "30 min ervoor" },
+  { value: 45, label: "45 min ervoor" },
+  { value: 60, label: "1 uur ervoor" },
+  { value: 90, label: "1,5 uur ervoor" },
+  { value: 120, label: "2 uur ervoor" },
+  { value: 180, label: "3 uur ervoor" },
+  { value: 1440, label: "1 dag ervoor" },
+];
+
+export function offsetLabel(min: number): string {
+  return PREP_OFFSETS.find((o) => o.value === min)?.label ?? (min < 60 ? `${min} min ervoor` : `${Math.round((min / 60) * 10) / 10} uur ervoor`);
+}
+
+/** Create (momentId = null) or edit a block: fixed weekly or one-off, with preparation steps. */
+export function MomentEditor({ open, momentId, seed, onClose }: { open: boolean; momentId: string | null; seed?: MomentDraftSeed; onClose: () => void }) {
+  const db = useDb();
+  const m = momentId ? db.moments[momentId] : undefined;
+  const title = m ? (m.kind === "routine" ? "Vast blok bewerken" : "Afspraak bewerken") : seed?.kind === "once" ? "Nieuwe afspraak" : "Nieuw blok";
+  return (
+    <Sheet open={open && (!momentId || (!!m && !m.deletedAt))} onClose={onClose} title={title}>
+      {open ? <Form key={momentId ?? "new"} moment={m ?? null} seed={seed} onClose={onClose} /> : null}
+    </Sheet>
+  );
+}
+
+function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentDraftSeed; onClose: () => void }) {
+  const db = useDb();
+  const categories = sortedCategories(db);
+  const [title, setTitle] = useState(moment?.title ?? seed?.title ?? "");
+  const [kind, setKind] = useState<Moment["kind"]>(moment?.kind ?? seed?.kind ?? "routine");
+  const [weekdays, setWeekdays] = useState<Weekday[]>(moment?.kind === "routine" ? moment.weekdays : seed?.weekdays ?? []);
+  const [date, setDate] = useState<DateKey>(moment?.kind === "once" ? moment.date : seed?.date ?? todayKey());
+  const [start, setStart] = useState<HHMM>(moment?.start ?? seed?.start ?? "09:00");
+  const [end, setEnd] = useState<HHMM>(moment?.end ?? seed?.end ?? "10:00");
+  const [allDay, setAllDay] = useState(moment?.allDay ?? false);
+  const [categoryId, setCategoryId] = useState<string | null>(moment ? moment.categoryId : seed?.kind === "once" ? CATEGORY_IDS.afspraak : null);
+  const [icon, setIcon] = useState<string | null>(moment?.icon ?? null);
+  const [prep, setPrep] = useState<PrepStep[]>(moment?.prep ?? []);
+  const [remindAtStart, setRemindAtStart] = useState(moment?.remindAtStart ?? true);
+  const [notes, setNotes] = useState(moment?.notes ?? "");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const cat = categoryId ? db.categories[categoryId] : null;
+  const valid = title.trim() && (kind === "once" ? !!date : weekdays.length > 0) && (allDay || (start && end && start !== end));
+
+  const save = () => {
+    if (!valid) return;
+    const base = {
+      title: title.trim(),
+      categoryId,
+      icon,
+      color: null,
+      start: allDay ? "00:00" : start,
+      end: allDay ? "23:59" : end,
+      allDay,
+      notes,
+      prep: prep.filter((p) => p.title.trim()).map((p) => ({ ...p, title: p.title.trim() })),
+      remindAtStart,
+    };
+    const full =
+      kind === "routine"
+        ? ({ ...base, kind, weekdays: [...weekdays].sort((a, b) => a - b), from: moment?.kind === "routine" ? moment.from : null, until: moment?.kind === "routine" ? moment.until : null } as Omit<RoutineMoment, keyof DocMeta>)
+        : ({ ...base, kind, date } as Omit<OnceMoment, keyof DocMeta>);
+    if (moment) actions.updateMoment(moment.id, full as Partial<Moment>);
+    else actions.addMoment(full);
+    onClose();
+  };
+
+  const toggleDay = (d: Weekday) => setWeekdays((w) => (w.includes(d) ? w.filter((x) => x !== d) : [...w, d]));
+  const updateStep = (id: string, patch: Partial<PrepStep>) => setPrep((p) => p.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <Field label="Wat">
+        <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bijv. Hardlopen, Werk, Tandarts" required />
+      </Field>
+
+      <div className="field">
+        <span>Herhaling</span>
+        <Segmented
+          label="Herhaling"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "routine", label: "Vast · elke week" },
+            { value: "once", label: "Los · op datum" },
+          ]}
+        />
+      </div>
+
+      {kind === "routine" ? (
+        <div className="field">
+          <span>Op welke dagen?</span>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Dagen">
+            {DAY_SHORT.map((d, i) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={weekdays.includes(i as Weekday)}
+                onClick={() => toggleDay(i as Weekday)}
+                className={cx("w-11 h-11 rounded-full border font-semibold capitalize", weekdays.includes(i as Weekday) ? "bg-accent text-on-accent border-transparent" : "border-line text-text2")}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Field label="Datum">
+          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+        </Field>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <SwitchRow title="Hele dag" checked={allDay} onChange={setAllDay} />
+        {!allDay ? (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Van">
+              <input type="time" className="input" value={start} onChange={(e) => setStart(e.target.value)} required />
+            </Field>
+            <Field label="Tot" hint={end <= start ? "Eindigt de volgende dag" : undefined}>
+              <input type="time" className="input" value={end} onChange={(e) => setEnd(e.target.value)} required />
+            </Field>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="field">
+        <span>Categorie</span>
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <Chip key={c.id} active={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: c.color }} aria-hidden="true" />
+              {c.name}
+            </Chip>
+          ))}
+          <Chip active={categoryId === null} onClick={() => setCategoryId(null)}>
+            Geen
+          </Chip>
+        </div>
+      </div>
+
+      <details>
+        <summary className="flex items-center gap-2 min-h-11 cursor-pointer text-text2">
+          <Icon name={icon ?? cat?.icon ?? "calendar-blank"} size={20} style={{ color: cat?.color }} />
+          <span className="font-medium">Icoon kiezen</span>
+        </summary>
+        <div className="mt-2">
+          <IconPicker value={icon} onChange={setIcon} color={cat?.color} />
+        </div>
+      </details>
+
+      <section aria-label="Voorbereiding" className="flex flex-col gap-2">
+        <div className="flex items-center">
+          <span className="label">Voorbereiding</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="plus"
+            className="ml-auto"
+            onClick={() => setPrep((p) => [...p, { id: newId("prep"), title: "", offsetMin: 30, remind: true }])}
+          >
+            Stap
+          </Button>
+        </div>
+        {prep.length === 0 ? <p className="m-0 text-sm text-text3">Bijv. ‘Sportkleding klaarleggen’ een uur ervoor, met herinnering.</p> : null}
+        {prep
+          .slice()
+          .sort((a, b) => b.offsetMin - a.offsetMin)
+          .map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-surface2">
+              <input className="input flex-1 min-w-40" style={{ background: "var(--surface)" }} value={s.title} onChange={(e) => updateStep(s.id, { title: e.target.value })} placeholder="Stap" aria-label="Stap" />
+              <select className="input w-auto" style={{ background: "var(--surface)" }} value={s.offsetMin} onChange={(e) => updateStep(s.id, { offsetMin: Number(e.target.value) })} aria-label="Wanneer">
+                {PREP_OFFSETS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <IconButton icon={s.remind ? "bell-ringing" : "bell-slash"} label={s.remind ? "Herinnering aan" : "Herinnering uit"} aria-pressed={s.remind} onClick={() => updateStep(s.id, { remind: !s.remind })} className={s.remind ? "text-accent" : undefined} />
+              <IconButton icon="x" label="Stap verwijderen" onClick={() => setPrep((p) => p.filter((x) => x.id !== s.id))} />
+            </div>
+          ))}
+      </section>
+
+      <SwitchRow icon="bell" title="Herinnering bij de start" checked={remindAtStart} onChange={setRemindAtStart} />
+
+      <Field label="Notities">
+        <textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Adres, wat mee te nemen…" />
+      </Field>
+
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={!valid}>
+          {moment ? "Bewaren" : "Toevoegen"}
+        </Button>
+        {moment ? (
+          confirmDelete ? (
+            <Button
+              variant="danger"
+              className="ml-auto"
+              onClick={() => {
+                actions.deleteMoment(moment.id);
+                onClose();
+              }}
+            >
+              {moment.kind === "routine" ? "Ja, elke week verwijderen" : "Ja, verwijderen"}
+            </Button>
+          ) : (
+            <Button variant="ghost" icon="trash" className="ml-auto" onClick={() => setConfirmDelete(true)}>
+              Verwijderen
+            </Button>
+          )
+        ) : null}
+      </div>
+    </form>
+  );
+}

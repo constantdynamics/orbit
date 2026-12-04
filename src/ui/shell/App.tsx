@@ -113,7 +113,7 @@ export function App() {
   if (!hydrated) return <BootScreen />;
 
   const side = companions(route.tab, settings.sidePanel, columns);
-  const showDock = !!timer && route.tab !== "focus";
+  const showDock = !!timer && route.tab !== "focus" && route.tab !== "vandaag";
   return (
     <div className="app" data-columns={columns}>
       <a href="#main" className="sr-only focus:not-sr-only" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>

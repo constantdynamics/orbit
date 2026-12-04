@@ -425,13 +425,14 @@ export const actions = {
           tx.put("sessions", s);
         }
         tx.setTimer(null);
-        if (opts.completeTask && cur.taskId) {
-          const task = tx.get<Task>("tasks", cur.taskId);
-          if (task && !task.doneAt) tx.patch<Task>("tasks", task.id, { doneAt: tx.now });
-        }
       },
       { toast: completed ? `Klaar · ${cur.durationMin} min ${cur.label}` : focused >= 1 ? `Gestopt na ${focused} min` : undefined },
     );
+    // Completing through toggleTask keeps recurrence (next one appears) and Undo.
+    if (opts.completeTask && cur.taskId) {
+      const task = db().tasks[cur.taskId];
+      if (task && !task.deletedAt && !task.doneAt) actions.toggleTask(task.id);
+    }
   },
 
   /** Take over a timer state changed outside the app (widget / notification). */
