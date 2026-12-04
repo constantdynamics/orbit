@@ -73,7 +73,7 @@ const data = Object.fromEntries(names.map((n) => [n, layers(n)]));
 const symbols = names
   .map((n) => {
     const { a, b } = data[n];
-    return `<symbol id="${n}" viewBox="0 0 256 256">${a ? `<path d="${a}" fill="var(--ic2,currentColor)" opacity="var(--ic2o,.28)"/>` : ""}<path d="${b}" fill="var(--ic1,currentColor)"/></symbol>`;
+    return `<symbol id="${n}" viewBox="0 0 256 256">${a ? `<path d="${a}" style="fill:var(--ic2,currentColor);opacity:var(--ic2o,.28)"/>` : ""}<path d="${b}" style="fill:var(--ic1,currentColor)"/></symbol>`;
   })
   .join("");
 fs.writeFileSync(path.join(ROOT, "public/icons.svg"), `<svg xmlns="http://www.w3.org/2000/svg">${symbols}</svg>`);

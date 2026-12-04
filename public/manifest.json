@@ -1,14 +1,20 @@
 {
-  "name": "Orbit — Persoonlijke Assistent",
+  "name": "Orbit",
   "short_name": "Orbit",
-  "description": "Je persoonlijke assistent voor taken, gewoontes en een betere routine.",
+  "description": "Je persoonlijke assistent: vandaag, je week, voorbereiding en taken.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#0f0f1a",
-  "theme_color": "#6c63ff",
+  "orientation": "any",
+  "background_color": "#0B1020",
+  "theme_color": "#0B1020",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
-  ]
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "lang": "nl"
 }

@@ -1,19 +1,20 @@
 // Pairing payloads. The QR holds a normal web link, so scanning it with the
-// phone camera opens Orbit's /koppel page; the app's own scanner reads the
-// same link. The secret travels in the #fragment, which browsers never send
-// to a server.
+// phone camera opens Orbit's pairing screen (#/koppel); the app's own scanner
+// reads the same link. The secret travels in the #fragment, which browsers
+// never send to a server.
 import { renderSVG } from "uqr";
 
 export const PUBLIC_URL = (process.env.NEXT_PUBLIC_PUBLIC_URL || "https://constantdynamics.github.io/orbit").replace(/\/$/, "");
 
 export function pairLink(space: string, secret: string): string {
-  return `${PUBLIC_URL}/koppel/#s=${encodeURIComponent(space)}&k=${encodeURIComponent(secret)}`;
+  return `${PUBLIC_URL}/#/koppel?s=${encodeURIComponent(space)}&k=${encodeURIComponent(secret)}`;
 }
 
 export function parsePairPayload(text: string): { space: string; secret: string } | null {
   const raw = text.trim();
-  const hash = raw.includes("#") ? raw.slice(raw.indexOf("#") + 1) : raw;
-  const params = new URLSearchParams(hash);
+  // Accept the full link (".../#/koppel?s=…&k=…" or the older ".../koppel/#s=…") or just "s=…&k=…".
+  const cut = Math.max(raw.lastIndexOf("#"), raw.lastIndexOf("?"));
+  const params = new URLSearchParams(cut >= 0 ? raw.slice(cut + 1) : raw);
   const space = params.get("s");
   const secret = params.get("k");
   if (space && secret && /^[0-9a-f-]{36}$/i.test(space) && secret.length >= 24) return { space, secret };
