@@ -93,6 +93,8 @@ interface OrbitNativePlugin {
   haptic(options: { kind: "tick" | "success" | "warning" }): Promise<void>;
   /** Speech to text (Android RecognizerIntent, Dutch). text = null when cancelled. */
   listen(options: { prompt: string }): Promise<{ text: string | null }>;
+  /** Write text to a cache file and open the Android share sheet for it. */
+  shareFile(options: { fileName: string; mimeType: string; text: string; title: string }): Promise<{ ok: boolean }>;
   addListener(event: "action", fn: (e: { action: string }) => void): Promise<PluginListenerHandle>;
 }
 
@@ -141,6 +143,8 @@ export const native = {
     }
   },
   listen: async (prompt: string) => (await safe(() => Plugin.listen({ prompt }), { text: null })).text,
+  shareFile: async (o: { fileName: string; mimeType: string; text: string; title: string }) =>
+    (await safe(() => Plugin.shareFile(o), { ok: false })).ok,
   onAction(fn: (a: NativeAction) => void): () => void {
     if (!isNative()) return () => {};
     let handle: PluginListenerHandle | null = null;

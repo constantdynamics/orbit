@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import { startWebReminders } from "@/lib/webReminders";
 import { isNative } from "@/native/bridge";
 import { boot } from "@/store/boot";
 import { useHydrated, useSettings, useTimer } from "@/store/hooks";
@@ -50,7 +51,9 @@ export function App() {
 
   // Resolve the initial route once settings (and so the home tab) are known.
   useEffect(() => {
-    if (hydrated) syncRouteFromLocation();
+    if (!hydrated) return;
+    syncRouteFromLocation();
+    startWebReminders();
   }, [hydrated]);
 
   // Phones scroll the document; start each screen at the top.

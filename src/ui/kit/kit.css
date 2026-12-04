@@ -129,3 +129,8 @@ button.row { width: 100%; text-align: left; background: transparent; border-left
 
 .dock { position: fixed; z-index: 45; left: 0.75rem; right: 0.75rem; bottom: calc(var(--nav-h) + var(--safe-bottom) + 0.5rem); }
 @media (min-width: 900px) { .dock { left: auto; right: 1.25rem; bottom: 1.25rem; width: 360px; } }
+
+/* Deep links (#/meer/<sectie>) land with a little air above the card. */
+[id^="sectie-"] {
+  scroll-margin-top: 12px;
+}

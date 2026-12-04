@@ -35,7 +35,7 @@ const UI = [
   "circle-half", "squares-four", "sidebar-simple", "dots-six-vertical", "caret-left", "caret-right", "caret-down", "caret-up", "arrow-right",
   "arrow-left", "arrow-counter-clockwise", "pencil-simple", "trash", "trash-simple", "archive", "notification", "lightbulb", "eye",
   "eye-slash", "cloud", "cloud-check", "cloud-slash", "wifi-slash", "warning", "warning-circle", "info", "question", "copy", "link",
-  "share-network", "download-simple", "upload-simple", "export", "sign-out", "repeat", "skip-forward", "hand-swipe-right", "confetti",
+  "share-network", "download-simple", "upload-simple", "export", "arrow-square-out", "sign-out", "repeat", "skip-forward", "hand-swipe-right", "confetti",
   "text-aa", "vibrate", "keyboard", "funnel", "sort-ascending", "note", "hash", "arrows-out-simple", "arrows-in-simple", "kanban",
 ];
 

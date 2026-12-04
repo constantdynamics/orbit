@@ -24,6 +24,58 @@ const toStep = (s: NextStep | null): NativeStep | null =>
     stepId: s.stepId,
   };
 
+const taskIconOf = (t: Task, db: Collections) => {
+  const l = t.listId ? db.lists[t.listId] : undefined;
+  return l && !l.deletedAt ? l.icon : "check-circle";
+};
+
+/** Reminders for the next 48 hours: agenda prep/start, timed tasks, the morning plan and wind-down. */
+export function buildReminders(db: Collections, nowMs: number, occ?: ReturnType<typeof occurrencesBetween>): Reminder[] {
+  const settings = db.meta.settings;
+  if (!settings.notify.enabled) return [];
+  const today = dateKey(new Date(nowMs));
+  const tomorrow = addDays(today, 1);
+  occ ??= occurrencesBetween(db, today, addDays(today, 2));
+  const tasks = Object.values(db.tasks);
+  const taskIcon = (t: Task) => taskIconOf(t, db);
+  const horizon = nowMs + 48 * 3_600_000;
+  const reminders: Reminder[] = agendaReminders(occ, nowMs, horizon, { prep: settings.notify.prep, start: settings.notify.start });
+  // Tasks with a time today/tomorrow.
+  for (const t of tasks) {
+    if (!isOpen(t) || !t.due || !t.dueTime || (t.due !== today && t.due !== tomorrow)) continue;
+    const ms = at(t.due, t.dueTime);
+    if (ms <= nowMs || ms > horizon) continue;
+    reminders.push({ id: `task:${t.id}`, kind: "task", atMs: ms, title: t.title, body: `Gepland om ${t.dueTime}`, occurrenceKey: null, stepId: null, taskId: t.id, icon: taskIcon(t), color: null });
+  }
+  // Morning: "je dag staat klaar".
+  if (settings.morningPlan.enabled && settings.notify.morning) {
+    for (const day of [today, tomorrow]) {
+      const ms = at(day, settings.morningPlan.time);
+      if (ms <= nowMs) continue;
+      const dayOcc = occ.filter((o) => o.date === day && !o.allDay);
+      const open = tasks.filter((t) => isOpen(t) && t.due && t.due <= day).length;
+      const first = dayOcc[0];
+      const parts = [
+        dayOcc.length ? `${dayOcc.length} ${dayOcc.length === 1 ? "afspraak" : "afspraken"}${first ? `, eerste om ${first.start}` : ""}` : "Geen afspraken",
+        open ? `${open} ${open === 1 ? "taak" : "taken"}` : null,
+      ].filter(Boolean);
+      reminders.push({ id: `morning:${day}`, kind: "morning", atMs: ms, title: "Je dagplan staat klaar", body: `${parts.join(" · ")}. Tik om te plannen.`, occurrenceKey: null, stepId: null, taskId: null, icon: "sun-horizon", color: null });
+      break;
+    }
+  }
+  // Wind-down.
+  if (settings.winddown.enabled && settings.winddown.remind) {
+    for (const day of [today, tomorrow]) {
+      for (const w of winddownTimeline(day, settings)) {
+        if (w.atMs <= nowMs || w.atMs > horizon) continue;
+        reminders.push({ id: `wd:${day}:${w.step.id}`, kind: "winddown", atMs: w.atMs, title: w.step.title, body: `Afbouwen · slapen om ${settings.sleep}`, occurrenceKey: null, stepId: null, taskId: null, icon: w.step.icon, color: null });
+      }
+    }
+  }
+  reminders.sort((a, b) => a.atMs - b.atMs);
+  return reminders;
+}
+
 export function buildSnapshot(db: Collections, nowMs: number): NativeSnapshot {
   const now = new Date(nowMs);
   const today = dateKey(now);
@@ -54,7 +106,7 @@ export function buildSnapshot(db: Collections, nowMs: number): NativeSnapshot {
     });
   }
   const todayTasks = tasks.filter((t) => !t.deletedAt && t.due && smartListOf(t, today) === "vandaag" && (isOpen(t) || (t.doneAt && dateKey(new Date(t.doneAt)) === today)));
-  const taskIcon = (t: Task) => (t.listId && lists[t.listId] && !lists[t.listId].deletedAt ? lists[t.listId].icon : "check-circle");
+  const taskIcon = (t: Task) => taskIconOf(t, db);
   for (const t of todayTasks) {
     items.push({
       id: `task:${t.id}`,
@@ -98,46 +150,7 @@ export function buildSnapshot(db: Collections, nowMs: number): NativeSnapshot {
     if (!prev || JSON.stringify(prev.step) !== JSON.stringify(step)) timeline.push({ from: t, step });
   }
 
-  // ---- Reminders for 48 hours ----
-  const horizon = nowMs + 48 * 3_600_000;
-  const reminders: Reminder[] = settings.notify.enabled
-    ? agendaReminders(occ, nowMs, horizon, { prep: settings.notify.prep, start: settings.notify.start })
-    : [];
-  if (settings.notify.enabled) {
-    // Tasks with a time today/tomorrow.
-    for (const t of tasks) {
-      if (!isOpen(t) || !t.due || !t.dueTime || (t.due !== today && t.due !== tomorrow)) continue;
-      const ms = at(t.due, t.dueTime);
-      if (ms <= nowMs || ms > horizon) continue;
-      reminders.push({ id: `task:${t.id}`, kind: "task", atMs: ms, title: t.title, body: `Gepland om ${t.dueTime}`, occurrenceKey: null, stepId: null, taskId: t.id, icon: taskIcon(t), color: null });
-    }
-    // Morning: "je dag staat klaar".
-    if (settings.morningPlan.enabled && settings.notify.morning) {
-      for (const day of [today, tomorrow]) {
-        const ms = at(day, settings.morningPlan.time);
-        if (ms <= nowMs) continue;
-        const dayOcc = occ.filter((o) => o.date === day && !o.allDay);
-        const open = tasks.filter((t) => isOpen(t) && t.due && t.due <= day).length;
-        const first = dayOcc[0];
-        const parts = [
-          dayOcc.length ? `${dayOcc.length} ${dayOcc.length === 1 ? "afspraak" : "afspraken"}${first ? `, eerste om ${first.start}` : ""}` : "Geen afspraken",
-          open ? `${open} ${open === 1 ? "taak" : "taken"}` : null,
-        ].filter(Boolean);
-        reminders.push({ id: `morning:${day}`, kind: "morning", atMs: ms, title: "Je dagplan staat klaar", body: `${parts.join(" · ")}. Tik om te plannen.`, occurrenceKey: null, stepId: null, taskId: null, icon: "sun-horizon", color: null });
-        break;
-      }
-    }
-    // Wind-down.
-    if (settings.winddown.enabled && settings.winddown.remind) {
-      for (const day of [today, tomorrow]) {
-        for (const w of winddownTimeline(day, settings)) {
-          if (w.atMs <= nowMs || w.atMs > horizon) continue;
-          reminders.push({ id: `wd:${day}:${w.step.id}`, kind: "winddown", atMs: w.atMs, title: w.step.title, body: `Afbouwen · slapen om ${settings.sleep}`, occurrenceKey: null, stepId: null, taskId: null, icon: w.step.icon, color: null });
-        }
-      }
-    }
-  }
-  reminders.sort((a, b) => a.atMs - b.atMs);
+  const reminders = buildReminders(db, nowMs, occ);
 
   const openToday = todayTasks.filter((t) => !t.doneAt);
 
