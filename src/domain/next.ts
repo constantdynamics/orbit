@@ -3,7 +3,7 @@
 // why in one short Dutch line. No questions asked; time and energy can be
 // overridden by the UI. Pure.
 import { currentOccurrence, nextOccurrence, prepEntries } from "./agenda";
-import { at, atMin, dateKey, diffDays, durationLabel, toMin } from "./dates";
+import { addDays, at, atMin, dateKey, diffDays, durationLabel, toMin } from "./dates";
 import { normalizeName } from "./parse";
 import { currentPlanItem, WINDDOWN_STEPS } from "./planner";
 import { isOpen } from "./tasks";
@@ -11,7 +11,7 @@ import type {
   DateKey, DayPlan, Energy, ID, IconName, Occurrence, Settings, Task, TaskList,
 } from "./types";
 
-export type NextKind = "moment-now" | "moment-soon" | "prep" | "plan" | "break" | "task" | "winddown" | "plan-day" | "free";
+export type NextKind = "moment-now" | "moment-soon" | "prep" | "plan" | "break" | "task" | "winddown" | "sleep" | "plan-day" | "free";
 
 export type NextStep = {
   /** Stable key, e.g. "task:<id>" — used for "andere suggestie". */
@@ -47,9 +47,11 @@ export type NextInput = {
 export type NextContext = {
   current: Occurrence | null;
   next: Occurrence | null;
-  /** Free minutes from now until the next commitment (null = rest of the day). */
+  /** Free minutes from now until the next commitment (null = rest of the day, or night). */
   freeMin: number | null;
   energy: Energy;
+  /** Between bedtime and the alarm. */
+  night: boolean;
 };
 
 export type NextResult = { top: NextStep | null; alternatives: NextStep[]; context: NextContext };
@@ -80,13 +82,13 @@ export function nextSteps(input: NextInput): NextResult {
 
   const current = currentOccurrence(occurrences, nowMs);
   const next = nextOccurrence(occurrences, nowMs);
-  const sleepMs = (() => {
-    let m = toMin(settings.sleep);
-    if (m <= toMin(settings.wake)) m += 1440;
-    return atMin(today, m);
-  })();
+  const wakeMin = toMin(settings.wake);
+  const sleepMin = toMin(settings.sleep) <= wakeMin ? toMin(settings.sleep) + 1440 : toMin(settings.sleep);
+  const sleepMs = atMin(today, sleepMin);
+  // Night: after today's bedtime, or after yesterday's bedtime and before today's alarm.
+  const night = nowMs >= sleepMs || (nowMs < atMin(today, wakeMin) && nowMs >= atMin(addDays(today, -1), sleepMin));
   const horizon = Math.min(next ? next.startMs : Infinity, sleepMs);
-  const freeComputed = horizon === Infinity ? null : Math.max(0, Math.round((horizon - nowMs) / 60_000));
+  const freeComputed = night || horizon === Infinity ? null : Math.max(0, Math.round((horizon - nowMs) / 60_000));
   const freeMin = input.availableMin ?? freeComputed;
 
   const steps: NextStep[] = [];
@@ -216,6 +218,23 @@ export function nextSteps(input: NextInput): NextResult {
     });
   }
 
+  // 5b) Night: sleep beats every task (but not something that is happening or about to).
+  if (night) {
+    push({
+      id: "sleep",
+      kind: "sleep",
+      title: "Tijd om te slapen",
+      reason: `Je wekker gaat om ${settings.wake}${next ? `. Daarna: ${next.title} om ${next.start}` : ""}.`,
+      icon: "moon-stars",
+      color: null,
+      minutes: null,
+      taskId: null,
+      occurrenceKey: null,
+      stepId: null,
+      score: 79.5,
+    });
+  }
+
   // 6) Tasks.
   const contextName = container ? normalizeName(container.title) : null;
   for (const t of input.tasks) {
@@ -338,7 +357,7 @@ export function nextSteps(input: NextInput): NextResult {
   return {
     top: ranked[0] ?? null,
     alternatives: ranked.slice(1, 4),
-    context: { current, next, freeMin, energy },
+    context: { current, next, freeMin, energy, night },
   };
 }
 

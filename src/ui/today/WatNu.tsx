@@ -23,6 +23,7 @@ function freeLabel(min: number | null): string {
 /** The hero card: the best next step, or the running timer. */
 export function WatNu({ nowMs }: { nowMs: number }) {
   const timer = useTimer();
+  const wake = useSettings().wake;
   const [energy, setEnergy] = useState<Energy | null>(null);
   const [availableMin, setAvailableMin] = useState<number | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
@@ -44,7 +45,7 @@ export function WatNu({ nowMs }: { nowMs: number }) {
     <>
       <div className="flex flex-wrap gap-2" aria-label="Je situatie">
         <Chip icon="clock" onClick={() => setTuning(true)}>
-          {availableMin !== null ? `${durationLabel(availableMin)} beschikbaar` : freeLabel(res.context.freeMin)}
+          {availableMin !== null ? `${durationLabel(availableMin)} beschikbaar` : res.context.night ? `Nacht · wekker ${wake}` : freeLabel(res.context.freeMin)}
         </Chip>
         <Chip icon="lightning" onClick={() => setTuning(true)}>
           {ENERGY_LABEL[res.context.energy]}

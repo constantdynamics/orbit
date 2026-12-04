@@ -148,6 +148,19 @@ describe("next", () => {
     const r = nextSteps({ ...base, nowMs: at("2026-12-03", "15:00"), occurrences: [], tasks: [] });
     expect(r.top?.kind).toBe("free");
   });
+  it("at night the next step is sleep, also with tasks due", () => {
+    const tasks = [task("t", { due: "2026-12-03", priority: 1 })];
+    for (const t of ["04:19", "23:30"]) {
+      const r = nextSteps({ ...base, nowMs: at("2026-12-03", t), occurrences: [], tasks });
+      expect(r.top?.kind).toBe("sleep");
+      expect(r.context.night).toBe(true);
+      expect(r.context.freeMin).toBeNull();
+      expect(r.alternatives[0]?.kind).toBe("task");
+    }
+    const evening = nextSteps({ ...base, nowMs: at("2026-12-03", "21:00"), occurrences: [], tasks });
+    expect(evening.context.night).toBe(false);
+    expect(evening.top?.kind).toBe("task");
+  });
   it("container moment boosts matching list", () => {
     const occ = occurrencesOn(src([routine("Werk", {})]), "2026-12-03");
     const lists = { w: { ...meta("w"), name: "Werk", icon: "briefcase", color: null, kind: "tasks" as const, order: 1 } };

@@ -15,6 +15,7 @@ import { applyTheme } from "./theme";
 import { TimerDock } from "./TimerDock";
 import { Toasts } from "./Toasts";
 import { useColumns } from "./useColumns";
+import { Welcome } from "./Welcome";
 
 function BootScreen() {
   return (
@@ -133,6 +134,7 @@ export function App() {
       {showDock ? <TimerDock /> : null}
       <Toasts raised={showDock && columns === 1} />
       <MigrationNotice />
+      <Welcome />
     </div>
   );
 }
