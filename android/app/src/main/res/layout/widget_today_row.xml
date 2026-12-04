@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One row in "Vandaag": time · colour marker · icon · title · check (tasks). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/r_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="40dp"
+    android:orientation="horizontal"
+    tools:ignore="UseAppTint,UselessLeaf,UseCompoundDrawables">
+
+    <TextView
+        android:id="@+id/r_time"
+        android:layout_width="38dp"
+        android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
+        android:gravity="end"
+        android:lineSpacingMultiplier="0.9"
+        android:maxLines="2"
+        android:textColor="@color/orbit_text2"
+        android:textSize="11sp" />
+
+    <ImageView
+        android:id="@+id/r_marker"
+        android:layout_width="3dp"
+        android:layout_height="24dp"
+        android:layout_marginStart="8dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_marker"
+        android:tint="@color/orbit_accent" />
+
+    <ImageView
+        android:id="@+id/r_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginStart="10dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_ph_circle"
+        android:tint="@color/orbit_accent" />
+
+    <TextView
+        android:id="@+id/r_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/orbit_text"
+        android:textSize="14sp" />
+
+    <ImageView
+        android:id="@+id/r_check"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="@string/widget_check"
+        android:padding="9dp"
+        android:src="@drawable/ic_ph_circle"
+        android:tint="@color/orbit_text2" />
+</LinearLayout>

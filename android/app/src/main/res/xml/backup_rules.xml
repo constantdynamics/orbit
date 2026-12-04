@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android ≤ 11 auto backup. orbit_native holds device-local runtime state (scheduled
+     alarms, fired reminders, queued actions): restoring it on another phone would make
+     reminders look scheduled when they are not. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="orbit_native.xml" />
+</full-backup-content>
