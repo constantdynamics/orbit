@@ -133,7 +133,7 @@ export function App() {
       </main>
       {columns === 1 ? <BottomNav tabs={tabs} active={route.tab} /> : null}
       {showDock ? <TimerDock /> : null}
-      <Toasts raised={showDock && columns === 1} />
+      <Toasts raised={showDock} />
       <MigrationNotice />
       <Welcome />
     </div>
