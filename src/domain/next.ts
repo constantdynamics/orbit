@@ -302,7 +302,8 @@ export function nextSteps(input: NextInput): NextResult {
   // 7) Nothing to do → plan the day (mornings) or enjoy the free time.
   if (ranked.filter((s) => s.kind !== "moment-now").length === 0) {
     const planned = input.dayPlan && input.dayPlan.date === today && input.dayPlan.status !== "draft";
-    if (!planned && new Date(nowMs).getHours() < 12) {
+    const hasTodayTasks = input.tasks.some((t) => isOpen(t) && !!t.due && t.due <= today);
+    if (!planned && hasTodayTasks && new Date(nowMs).getHours() < 12) {
       const s: NextStep = {
         id: "plan-day",
         kind: "plan-day",

@@ -4,6 +4,8 @@ import { ICON_NAMES } from "@/ui/icons/names";
 
 const SPRITE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icons.svg`;
 const KNOWN = new Set<string>(ICON_NAMES);
+/** Small UI glyphs read better without the duotone backdrop. */
+const GLYPHS = new Set<string>(["plus", "minus", "x", "check", "caret-left", "caret-right", "caret-up", "caret-down", "arrow-left", "arrow-right", "dots-three", "dots-three-vertical", "dots-six-vertical"]);
 
 export type IconProps = {
   name: IconId | string | null | undefined;
@@ -27,7 +29,7 @@ export function Icon({ name, size = 20, color, color2, fill, className, style, l
     height: size,
     ...(color ? { ["--ic1" as string]: color } : {}),
     ...(color2 ? { ["--ic2" as string]: color2 } : {}),
-    ...(fill !== undefined ? { ["--ic2o" as string]: String(fill) } : {}),
+    ...(fill !== undefined ? { ["--ic2o" as string]: String(fill) } : GLYPHS.has(id) ? { ["--ic2o" as string]: "0" } : {}),
     ...style,
   } as CSSProperties;
   return (
