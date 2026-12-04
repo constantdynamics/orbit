@@ -91,6 +91,8 @@ interface OrbitNativePlugin {
   scanQr(): Promise<{ text: string | null }>;
   pinWidget(options: { kind: "today" | "next" | "add" }): Promise<{ ok: boolean }>;
   haptic(options: { kind: "tick" | "success" | "warning" }): Promise<void>;
+  /** Speech to text (Android RecognizerIntent, Dutch). text = null when cancelled. */
+  listen(options: { prompt: string }): Promise<{ text: string | null }>;
   addListener(event: "action", fn: (e: { action: string }) => void): Promise<PluginListenerHandle>;
 }
 
@@ -138,6 +140,7 @@ export const native = {
       }
     }
   },
+  listen: async (prompt: string) => (await safe(() => Plugin.listen({ prompt }), { text: null })).text,
   onAction(fn: (a: NativeAction) => void): () => void {
     if (!isNative()) return () => {};
     let handle: PluginListenerHandle | null = null;
