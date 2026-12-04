@@ -3,7 +3,10 @@
 //   res/drawable/ic_launcher_foreground.xml  adaptive-icon foreground (Nebula duotone)
 //   res/drawable/ic_launcher_monochrome.xml  Android 13+ themed-icon layer
 //   res/drawable/ic_stat_orbit.xml           white status-bar / notification icon
-// Usage: node scripts/gen-launcher-icon.mjs   (needs android/ to exist)
+// and the same mark for the web app:
+//   public/icon.svg, icon-192.png, icon-512.png, icon-maskable-512.png, icon-180.png (apple-touch)
+//   public/badge-96.png                      white notification badge (Android Chrome)
+// Usage: node scripts/gen-launcher-icon.mjs
 import fs from "node:fs";
 import path from "node:path";
 
@@ -69,9 +72,56 @@ const monochrome = head(108, 108) + mono(1.5, 3.1, "  ") + `</vector>\n`;
 // Status bar: crop to the mark (viewport 72 = 18..90) and use a bolder ring.
 const stat = head(24, 72) + `  <group android:translateX="-18" android:translateY="-18">\n` + mono(2.4, 4.6, "    ") + `  </group>\n</vector>\n`;
 
-if (!fs.existsSync(path.dirname(OUT))) throw new Error("android/ does not exist yet — run `npx cap add android` first");
-fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(OUT, "ic_launcher_foreground.xml"), foreground);
-fs.writeFileSync(path.join(OUT, "ic_launcher_monochrome.xml"), monochrome);
-fs.writeFileSync(path.join(OUT, "ic_stat_orbit.xml"), stat);
-console.log("launcher icon: ic_launcher_foreground, ic_launcher_monochrome, ic_stat_orbit");
+if (fs.existsSync(path.dirname(OUT))) {
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(OUT, "ic_launcher_foreground.xml"), foreground);
+  fs.writeFileSync(path.join(OUT, "ic_launcher_monochrome.xml"), monochrome);
+  fs.writeFileSync(path.join(OUT, "ic_stat_orbit.xml"), stat);
+  console.log("launcher icon: ic_launcher_foreground, ic_launcher_monochrome, ic_stat_orbit");
+} else console.log("android/ not found: skipped the Android drawables");
+
+// ---- Web: the same mark as SVG, rasterised with sharp (ships with Next.js) ----
+const PUB = path.join(ROOT, "public");
+const svgRot = (inner) => `<g transform="rotate(${ROT} ${C} ${C})">${inner}</g>`;
+const webMark =
+  `<defs>` +
+  `<linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="${C - RX}" y1="${C}" x2="${C + RX}" y2="${C}"><stop offset="0" stop-color="${B}"/><stop offset="1" stop-color="#A9F4FA"/></linearGradient>` +
+  `<linearGradient id="planet" gradientUnits="userSpaceOnUse" x1="44.1" y1="40.8" x2="65.55" y2="68.85"><stop offset="0" stop-color="#C4BAFF"/><stop offset="0.55" stop-color="${A}"/><stop offset="1" stop-color="#6F5FE8"/></linearGradient>` +
+  `</defs>` +
+  `<path d="${circle(31.5, 34, 1.4)}" fill="${B}" fill-opacity="0.55"/>` +
+  `<path d="${circle(79, 72, 1.1)}" fill="${A}" fill-opacity="0.6"/>` +
+  svgRot(`<path d="${ellipse(RX, RY)}" fill="none" stroke="url(#ring)" stroke-width="3" stroke-opacity="0.75"/>`) +
+  `<path d="${circle(C, C, R)}" fill="url(#planet)"/>` +
+  svgRot(
+    `<path d="${frontArc(RX, RY)}" fill="none" stroke="${BG}" stroke-width="6.2"/>` +
+      `<path d="${frontArc(RX, RY)}" fill="none" stroke="url(#ring)" stroke-width="3" stroke-linecap="round"/>`,
+  ) +
+  `<path d="${circle(MOON.x, MOON.y, MOON.r)}" fill="${B}"/>`;
+const webIcon = (rounded) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">` +
+  `<rect width="108" height="108"${rounded ? ' rx="24"' : ""} fill="${BG}"/>${webMark}</svg>`;
+// White silhouette for notification badges: the status-bar crop (18..90).
+const svgMono = (ringW, gapW) =>
+  svgRot(
+    `<path fill-rule="evenodd" fill="#fff" d="${circle(C, C, R)} ${knock(gapW)}"/>` +
+      `<path fill="#fff" d="${band(ringW, true)}"/>` +
+      `<path fill="#fff" fill-opacity="0.55" d="${band(ringW, false)}"/>`,
+  ) + `<path fill="#fff" d="${circle(MOON.x, MOON.y, MOON.r)}"/>`;
+const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">${svgMono(2.4, 4.6)}</svg>`;
+
+fs.writeFileSync(path.join(PUB, "icon.svg"), webIcon(true));
+let sharp = null;
+try {
+  sharp = (await import("sharp")).default;
+} catch {
+  console.log("sharp not available: skipped the PNG icons");
+}
+if (sharp) {
+  const png = (svg, size, file) => sharp(Buffer.from(svg), { density: 72 * (size / 108) * 4 }).resize(size, size).png().toFile(path.join(PUB, file));
+  await png(webIcon(true), 192, "icon-192.png");
+  await png(webIcon(true), 512, "icon-512.png");
+  await png(webIcon(false), 512, "icon-maskable-512.png");
+  await png(webIcon(false), 180, "icon-180.png");
+  await sharp(Buffer.from(badge), { density: 72 * (96 / 72) * 4 }).resize(96, 96).png().toFile(path.join(PUB, "badge-96.png"));
+  console.log("web icons: icon.svg, icon-192/512.png, icon-maskable-512.png, icon-180.png, badge-96.png");
+}
