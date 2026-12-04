@@ -97,7 +97,7 @@ function PrepCard({ occ, today, nowMs, onOpen, onEdit }: { occ: Occurrence; toda
     actions.setPrepSteps(moment.id, moment.prep.map((s) => (s.id === stepId ? { ...s, remind: !s.remind } : s)));
   };
   return (
-    <Card aria-label={occ.title}>
+    <Card aria-label={`${occ.title}, ${whenLabel(occ, today)}`}>
       <div className="flex items-start gap-3">
         <span className="grid place-items-center w-11 h-11 rounded-2xl flex-none" style={{ background: `color-mix(in srgb, ${occ.color} 18%, transparent)`, color: occ.color }}>
           <Icon name={occ.icon ?? "calendar-blank"} size={24} />
