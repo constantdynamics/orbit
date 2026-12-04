@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- "ruimte" base + Nebula palette (src/domain/palette.ts); widgets/notifications use snapshot.theme at runtime. -->
+    <color name="ic_launcher_background">#0B1020</color>
+    <color name="orbit_bg">#0B1020</color>
+    <color name="orbit_surface">#141B36</color>
+    <color name="orbit_surface2">#1B2445</color>
+    <color name="orbit_text">#EEF1FF</color>
+    <color name="orbit_text2">#B4BBDA</color>
+    <color name="orbit_text3">#8790B5</color>
+    <color name="orbit_accent">#9B8CFF</color>
+    <color name="orbit_on_accent">#0A0C14</color>
+</resources>

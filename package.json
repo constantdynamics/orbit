@@ -9,6 +9,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/gen-icons.mjs",
+    "android:icons": "node scripts/gen-icons.mjs && node scripts/gen-launcher-icon.mjs",
+    "android:sync": "npm run build:native && sh scripts/cap.sh sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew --no-daemon assembleRelease",
     "lint": "next lint"
   },
   "dependencies": {

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Orbit</string>
+    <string name="title_activity_main">Orbit</string>
+    <string name="package_name">io.github.constantdynamics.orbit</string>
+    <string name="custom_url_scheme">io.github.constantdynamics.orbit</string>
+
+    <!-- Widgets (picker + content) -->
+    <string name="widget_today_label">Vandaag</string>
+    <string name="widget_today_description">Je afspraken en taken van vandaag. Vink taken af zonder de app te openen.</string>
+    <string name="widget_next_label">Wat nu?</string>
+    <string name="widget_next_description">Je beste volgende stap, met een startknop voor de focustimer.</string>
+    <string name="widget_quick_label">Snel toevoegen</string>
+    <string name="widget_quick_description">Voeg een taak toe door te typen of in te spreken.</string>
+    <string name="widget_add_task">Taak toevoegen</string>
+    <string name="widget_speak">Inspreken</string>
+    <string name="widget_check">Afvinken</string>
+    <string name="widget_loading">Laden…</string>
+    <string name="widget_kicker">Wat nu?</string>
+    <string name="widget_start">Start</string>
+    <string name="widget_stop">Stop</string>
+
+    <!-- Snel toevoegen -->
+    <string name="quick_add_title">Snel toevoegen</string>
+    <string name="quick_add_hint">Bijv. tandarts bellen morgen 9:00</string>
+    <string name="quick_add_submit">Toevoegen</string>
+    <string name="quick_add_cancel">Annuleren</string>
+    <string name="quick_add_mic">Inspreken</string>
+    <string name="quick_add_done">Toegevoegd</string>
+    <string name="quick_add_no_speech">Spraakherkenning is niet beschikbaar</string>
+    <string name="quick_add_speech_prompt">Wat wil je toevoegen?</string>
+</resources>
