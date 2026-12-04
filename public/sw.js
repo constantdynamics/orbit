@@ -1,6 +1,7 @@
 // Orbit service worker — scope-relative (basePath-safe).
-// HTML/navigations: network-first (online always serves the latest build,
-// falls back to cache when offline). Hashed assets: stale-while-revalidate.
+// HTML/navigations: network-first and revalidated (online always serves the
+// latest build, falls back to cache when offline). Hashed assets and the
+// versioned icon sprite: stale-while-revalidate.
 const CACHE = "orbit-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -31,7 +32,9 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         const cache = await caches.open(CACHE);
         try {
-          const res = await fetch(req);
+          // Revalidate with the server every time (GitHub Pages sends max-age=600,
+          // which would otherwise hide a fresh deploy for up to ten minutes).
+          const res = await fetch(req.url, { cache: "no-cache", credentials: "same-origin" });
           if (res && res.status === 200) cache.put(req, res.clone());
           return res;
         } catch {

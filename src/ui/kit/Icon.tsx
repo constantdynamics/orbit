@@ -2,7 +2,8 @@ import type { CSSProperties } from "react";
 import type { IconId } from "@/ui/icons/names";
 import { ICON_NAMES } from "@/ui/icons/names";
 
-const SPRITE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icons.svg`;
+// Versioned per build so a deploy never pairs new code with a stale sprite from the SW cache.
+const SPRITE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/icons.svg?v=${process.env.NEXT_PUBLIC_BUILD_SHA ?? "dev"}`;
 const KNOWN = new Set<string>(ICON_NAMES);
 /** Small UI glyphs read better without the duotone backdrop. */
 const GLYPHS = new Set<string>(["plus", "minus", "x", "check", "caret-left", "caret-right", "caret-up", "caret-down", "arrow-left", "arrow-right", "dots-three", "dots-three-vertical", "dots-six-vertical"]);
