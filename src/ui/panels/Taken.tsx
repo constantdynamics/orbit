@@ -31,7 +31,6 @@ function groupTitle(g: TaskGroup, smart: SmartListId | null, today: string): { t
     const short = formatShort(g.label);
     return { text: rel === short ? short : `${rel[0].toUpperCase()}${rel.slice(1)} · ${short}` };
   }
-  if (smart === "vandaag" && g.id === "today") return null;
   return null;
 }
 
@@ -155,8 +154,9 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
           <div className="flex flex-col gap-4">
             {groups
               .filter((g) => g.tasks.length)
-              .map((g) => {
-                const head = groupTitle(g, smart, today);
+              .map((g, _i, shown) => {
+                // Below "Te laat", today's own tasks get a heading too.
+                const head = groupTitle(g, smart, today) ?? (g.id === "today" && shown.length > 1 ? { text: "Vandaag" } : null);
                 return (
                   <div key={g.id} role={head ? "group" : undefined} aria-label={head?.text}>
                     {head ? <h3 className={cx("label task-group-label", head.danger && "text-danger")}>{head.text}</h3> : null}

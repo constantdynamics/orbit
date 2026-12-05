@@ -26,9 +26,12 @@
 .quick-chip .ic { color: var(--text2); }
 
 /* ---- Lists as planets (SPEC §6b) ---------------------------------------------
-   Two wrapping rows (smart, own) — never a horizontal scroller, at every width. */
-.planets { display: flex; flex-direction: column; gap: 8px; }
-.planet-row { display: flex; flex-wrap: wrap; gap: 8px; }
+   Never a horizontal scroller: the chips wrap at every width. The two groups (smart,
+   own) are inline, so the chips flow on as one wrapping run instead of two stacked
+   blocks (saves two rows on a phone); the ring tells smart planets from own lists. */
+.planets { display: block; margin-bottom: -8px; line-height: 0; }
+.planet-row { display: inline; }
+.planets .chip { margin: 0 8px 8px 0; vertical-align: top; line-height: 1.2; }
 .chip.planet-chip { gap: 10px; padding: 0 16px 0 14px; font-weight: 600; max-width: 100%; }
 .planet-chip .planet-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .planet-chip .count { font-weight: 500; }
