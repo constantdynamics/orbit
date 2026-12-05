@@ -113,7 +113,7 @@ export function TuningSheet({ w }: { w: WatNuState }) {
           <span className="label pl-1.5">Hoeveel energie heb je?</span>
           <Segmented
             label="Energie"
-            className="wn-energy"
+            className="seg-fit"
             value={w.energy ?? "auto"}
             onChange={(v) => w.setEnergy(v === "auto" ? null : (v as Energy))}
             options={[
@@ -170,7 +170,7 @@ function SuggestionCard({ step, onNext, onTune, hasAlternatives }: { step: NextS
           <p className="wn-title">Niets dringends</p>
         </div>
         <p className="wn-reason">Je hebt alles bij. Neem even pauze, of kijk vooruit.</p>
-        <button type="button" className="wn-tune" aria-haspopup="dialog" onClick={onTune}>
+        <button type="button" className="btn btn-ghost wn-tune" aria-haspopup="dialog" onClick={onTune}>
           Andere tijd of energie?
         </button>
       </section>
@@ -229,7 +229,7 @@ function SuggestionCard({ step, onNext, onTune, hasAlternatives }: { step: NextS
           ) : null}
         </div>
       ) : null}
-      <button type="button" className="wn-tune" aria-haspopup="dialog" onClick={onTune}>
+      <button type="button" className="btn btn-ghost wn-tune" aria-haspopup="dialog" onClick={onTune}>
         Andere tijd of energie?
       </button>
     </section>

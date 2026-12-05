@@ -58,11 +58,8 @@
 .wn-secondary { flex: 1 1 auto; }
 .wn-actions-even > .btn { flex: 1 1 0; }
 .wn-actions-single > .btn { flex: 0 1 auto; }
-/* Text button in accent ink (SPEC §5.5). */
-.wn-tune { align-self: center; min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--accent-ink); font-size: 0.875rem; font-weight: 500; }
-@media (hover: hover) {
-  .wn-tune:hover { background-color: var(--accent-faint); }
-}
+/* "Andere tijd of energie?": the kit text button (.btn-ghost), centred. */
+.wn-tune { align-self: center; }
 /* Running state: the same card. */
 .wn-running-title { margin: 0; font-size: 1rem; font-weight: 500; line-height: 1.35; }
 .wn-clock { margin: 0; font-family: var(--font-display); font-size: 4rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
@@ -81,10 +78,6 @@
    read as stray punctuation next to the text ("Voorstel˙"). */
 .jd-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--accent2-line); background-color: color-mix(in srgb, var(--accent2) 16%, var(--bg)); color: var(--text); font-size: 0.8125rem; font-weight: 600; line-height: 1.2; }
 .jd-status.is-accepted { border-color: var(--accent-line); background-color: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
-/* "Hoeveel energie heb je?": four segments must fit a 390px phone sheet (they overflowed and
-   "Veel" was cut off): full width, each segment sized to its label with tighter padding. */
-.wn-energy.seg { display: flex; width: 100%; }
-.wn-energy.seg button { flex: 1 1 auto; padding: 0 0.5rem; }
 .jd-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
 /* The list: 36px nodes on a dotted spine through their centres. */

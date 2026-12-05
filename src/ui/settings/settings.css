@@ -17,10 +17,6 @@
 a.chip.meer-link { min-height: 44px; padding: 0 1rem 0 0.75rem; gap: 0.5rem; font-size: 0.875rem; text-decoration: none; }
 .meer-footer { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 0 8px; text-align: center; font-size: 0.8125rem; color: var(--text3); }
 
-/* Full-width segmented control (Weergave, Tekstgrootte): equal segments. */
-.seg.seg-fill { display: flex; width: 100%; }
-.seg.seg-fill button { flex: 1 1 0; min-width: 0; padding: 0 0.5rem; }
-
 /* ---- Palet (SPEC §5.16) ---------------------------------------------------------- */
 .pal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pal-btn { --cut: var(--surface2); display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px 0 12px; border-radius: 999px; border: 1.5px solid var(--line); background-color: var(--surface2); color: var(--text); font-size: 0.875rem; font-weight: 600; line-height: 1.2; text-align: left; transition: border-color 0.15s, background-color 0.15s; }

@@ -115,6 +115,11 @@ button.chip { min-height: 44px; gap: 0.5rem; padding: 0 1rem 0 0.75rem; font-siz
 .seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: var(--r-btn); background-color: var(--surface2); max-width: 100%; }
 .seg button { flex: 1 0 auto; min-height: 44px; padding: 0 1rem; border: 0; border-radius: var(--r-btn); background-color: transparent; color: var(--text); font-size: 0.9375rem; font-weight: 600; line-height: 1.2; white-space: nowrap; transition: background-color 0.15s, color 0.15s; }
 .seg button[aria-checked="true"] { background-color: var(--accent); color: var(--on-accent); }
+/* Full-width variants: .seg-fill = equal segments (Weergave, Tekstgrootte); .seg-fit = each
+   segment sized to its label with tighter padding, for long option sets on a phone (energie). */
+.seg.seg-fill, .seg.seg-fit { display: flex; width: 100%; }
+.seg.seg-fill button { flex: 1 1 0; min-width: 0; padding: 0 0.5rem; }
+.seg.seg-fit button { flex: 1 1 auto; padding: 0 0.5rem; }
 
 /* ---- Switch -----------------------------------------------------------------
    Track 50×30, knob 24. A standalone Switch is a 60×44 button (.switch-hit) around
