@@ -8,7 +8,7 @@ import { useApp } from "@/store/hooks";
 import { store } from "@/store/instance";
 import { Button, Icon, Sheet } from "@/ui/kit";
 import { OrbitMark } from "./OrbitMark";
-import { navigate } from "./router";
+import { navigate, useRoute } from "./router";
 
 const isFresh = (db: Collections) => !Object.values(db.tasks).some((t) => !t.deletedAt) && !Object.values(db.moments).some((m) => !m.deletedAt);
 
@@ -25,8 +25,9 @@ async function askNotifications(): Promise<boolean> {
 /** First run on a fresh device: pair with an Orbit you already use, or start fresh. */
 export function Welcome() {
   const show = useApp((s) => !s.migration && s.sync.phase === "off" && !s.db.meta.settings.onboarded && isFresh(s.db));
+  const onKoppel = useRoute().path === "/koppel"; // a pairing link was opened: never cover "Dit apparaat koppelen?"
   const [step, setStep] = useState<"start" | "notify">("start");
-  if (!show) return null;
+  if (!show || onKoppel) return null;
 
   const enableNotifications = async () => {
     const ok = await askNotifications();
@@ -58,7 +59,7 @@ export function Welcome() {
             </span>
             <span className="flex-1 min-w-0">
               <span className="block font-semibold">Ik gebruik Orbit al</span>
-              <span className="block mt-0.5 font-body text-sm leading-snug text-text2">Koppel dit apparaat met de QR-code van je andere apparaat. Al je gegevens komen mee.</span>
+              <span className="block mt-0.5 font-body text-sm leading-snug text-text2">Koppel dit apparaat met de code of QR-code van je andere apparaat. Al je gegevens komen mee.</span>
             </span>
             <Icon name="caret-right" size={18} className="text-text2" />
           </button>
