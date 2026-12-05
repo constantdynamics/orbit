@@ -14,7 +14,7 @@ import { QuickAdd } from "@/ui/tasks/QuickAdd";
 import { TaskRow, type RowContext } from "@/ui/tasks/TaskRow";
 import { TaskSheet } from "@/ui/tasks/TaskSheet";
 import { DayClock } from "@/ui/today/DayClock";
-import { buildDayItems, nextItemKey } from "@/ui/today/dayItems";
+import { buildDayItems, minOfDay, nextItemKey } from "@/ui/today/dayItems";
 import { DayTimeline } from "@/ui/today/DayTimeline";
 import { useDayData } from "@/ui/today/useToday";
 import { SituationChips, TuningSheet, useWatNu, WatNuCard } from "@/ui/today/WatNu";
@@ -65,7 +65,7 @@ export function Vandaag({ companion }: { companion?: boolean }) {
     [minute, today, occ2, occToday, plan, db.tasks, db.lists, settings.wake, settings.sleep, settings.winddown],
   );
   const nextKey = nextItemKey(items, w.res.top);
-  const nowMin = minute - Math.floor(new Date(nowMs).setHours(0, 0, 0, 0) / 60_000);
+  const nowMin = minOfDay(minute * 60_000); // wall clock (DST-safe)
 
   // Untimed tasks for today that aren't in the day plan.
   const loose = useMemo(() => {

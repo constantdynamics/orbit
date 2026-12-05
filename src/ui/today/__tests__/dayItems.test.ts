@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { atMin, toMin } from "../../../domain/dates";
 import type { DayPlan, Occurrence, Task, TaskList } from "../../../domain/types";
-import { buildDayItems, dialGeometry, dialLabel, dialModel, freeLabel, nextItemKey, type DayInput } from "../dayItems";
+import { buildDayItems, dialGeometry, dialLabel, dialModel, freeLabel, minOfDay, nextItemKey, type DayInput } from "../dayItems";
 
 // Demo day from SPEC-PLANETARIUM §6a: Thursday 3 Dec 2026, now 08:12. Werk 09:00–17:00 (routine)
 // with a one-off lunch 12:30–13:15 on top, Hardlopen 18:30–19:30 (one-off, prep 17:30), bed 22:45.
@@ -258,4 +258,31 @@ describe("labels", () => {
     expect(freeLabel(45)).toBe("45 min vrij");
     expect(freeLabel(150)).toBe("2 u 30 min vrij");
   });
+});
+
+describe("daylight saving time (Europe/Amsterdam)", () => {
+  // Both DST days: wall-clock minutes, not milliseconds since local midnight (an hour off after 02:00/03:00).
+  const tz = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "Europe/Amsterdam";
+  });
+  afterAll(() => {
+    process.env.TZ = tz;
+  });
+
+  for (const day of ["2027-03-28", "2026-10-25"]) {
+    it(`${day}: now, block ends and prep steps use the time the clock shows`, () => {
+      const now = atMin(day, 10 * 60); // 10:00 local
+      expect(new Date(now).getHours()).toBe(10); // the zone really has DST on this day
+      expect(minOfDay(now)).toBe(600);
+      const werk = occ("werk", "routine", "Werk", "09:00", "17:00", "#7AA2FF", {}, day);
+      const run = occ("run", "once", "Hardlopen", "18:30", "19:30", "#3DDC97", { prep: [{ id: "p", title: "Schoenen klaarzetten", offsetMin: 60, remind: false }] }, day);
+      const items = buildDayItems(input({ nowMs: now, today: day, occ2: [werk, run], occToday: [werk, run], plan: null, tasks: {} }));
+      const w = items.find((x) => x.key === `occ:werk@${day}`)!;
+      expect([w.startMin, w.endMin]).toEqual([540, 1020]);
+      expect(w.current).toBe(true);
+      const prep = items.find((x) => x.kind === "prep")!;
+      expect(prep.startMin).toBe(17 * 60 + 30);
+    });
+  }
 });

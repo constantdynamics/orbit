@@ -10,7 +10,7 @@ import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { useDb } from "@/store/hooks";
 import { Button, Check, cx, Icon, IconButton, Planet } from "@/ui/kit";
-import type { DayItem } from "./dayItems";
+import { type DayItem, minOfDay } from "./dayItems";
 
 export function DayTimeline({
   items,
@@ -40,7 +40,7 @@ export function DayTimeline({
 }) {
   const db = useDb();
   const [editing, setEditing] = useState(false);
-  const nowMin = Math.floor((nowMs - new Date(nowMs).setHours(0, 0, 0, 0)) / 60_000);
+  const nowMin = minOfDay(nowMs);
   const livePlan = plan && plan.status !== "dismissed" ? plan : null;
   const allDay = occToday.filter((o) => o.allDay);
   const nowIndex = items.findIndex((r) => r.startMin > nowMin);

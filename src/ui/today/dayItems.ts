@@ -2,7 +2,7 @@
 // (SPEC-PLANETARIUM §6a, UI-MAP §4.1). No React, no store, no closures: the
 // components map `ref` to handlers. Relative imports only (vitest has no "@/" alias).
 import { prepEntries, prepProgress } from "../../domain/agenda";
-import { dateKey, durationLabel, fromMin, hhmmOf, toMin } from "../../domain/dates";
+import { dateKey, durationLabel, fromMin, hhmmOf, minutesOfDay, toMin } from "../../domain/dates";
 import { CATEGORY_COLORS } from "../../domain/palette";
 import { isOpen } from "../../domain/tasks";
 import type { DayPlan, Occurrence, Settings, Task, TaskList } from "../../domain/types";
@@ -48,8 +48,11 @@ export type DayInput = {
   settings: Pick<Settings, "wake" | "sleep" | "winddown">;
 };
 
-const midnightOf = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
-const minOfDay = (ms: number) => Math.floor((ms - midnightOf(ms)) / 60_000);
+/**
+ * Wall-clock minutes of the day (what the clock shows). NOT (ms − local midnight) / 60 000: on the two DST days
+ * that is an hour off after 02:00/03:00, while block starts (toMin) are wall-clock minutes.
+ */
+export const minOfDay = (ms: number): number => minutesOfDay(new Date(ms));
 
 /** "45 min vrij" — the free time until the next commitment (Wat nu? context). */
 export function freeLabel(min: number | null): string {
@@ -62,7 +65,6 @@ export function freeLabel(min: number | null): string {
 export function buildDayItems(i: DayInput): DayItem[] {
   const { nowMs, today, tasks, lists, settings } = i;
   const nowMin = minOfDay(nowMs);
-  const dayStart = midnightOf(nowMs);
   const livePlan = i.plan && i.plan.status !== "dismissed" ? i.plan : null;
   const liveList = (id: string | null | undefined) => {
     const l = id ? lists[id] : undefined;
@@ -74,11 +76,12 @@ export function buildDayItems(i: DayInput): DayItem[] {
     if (o.allDay) continue;
     const p = prepProgress(o);
     const s = toMin(o.start);
+    const e = toMin(o.end) <= s ? toMin(o.end) + 1440 : toMin(o.end); // as agenda.ts: an end at or before the start is the next day
     out.push({
       key: `occ:${o.key}`,
       kind: "moment",
       startMin: s,
-      endMin: Math.max(s, Math.min(1440, Math.round((o.endMs - dayStart) / 60_000))),
+      endMin: Math.max(s, Math.min(1440, e)),
       time: `${o.start}–${o.end}`,
       title: o.title,
       meta: [o.kind === "routine" ? "Vast" : "Afspraak", p.total ? `voorbereiding ${p.done}/${p.total}` : null, o.changed ? "aangepast" : null].filter(Boolean).join(" · "),
