@@ -79,8 +79,12 @@ const S = {
   dTask: { id: "it-task-delta-0001", title: "ITtaakVanDeltaK6c" },
   late: { id: "it-task-alfa-0009", title: "ITnaRotatieTaakY5v" },
   year0: { id: "it-task-alfa-0010", title: "ITjaarNulTaakB6x" },
-  settings: { wake: "05:47", sleep: "22:13", focusMinutes: 37, breakMinutes: 13, custom: "#1A2B3C" },
+  vol: { prefix: "it-task-vol-", title: "ITvolumeTaakQ4z", edit: "ITvolumeBewerktH8d", quota: "ITquotaTaakT3g" },
+  settings: { wake: "05:47", sleep: "22:13", focusMinutes: 37, breakMinutes: 13, custom: "#1A2B3C", dWake: "04:59" },
 };
+
+/** Id of the i-th volume task (sections f and g). */
+const vid = (i: number) => `${S.vol.prefix}${String(i).padStart(4, "0")}`;
 
 // ---- devices --------------------------------------------------------------------------------------------
 
@@ -232,6 +236,14 @@ const row = (space: string, k: string) =>
 const pairingState = (lookup: string) => sql(`select coalesce((select state from orbit2.pairings where lookup = :'l'), 'none')`, { l: lookup });
 const spaceRow = (space: string) => sql(`select coalesce((select doc_count || '|' || rev from orbit2.spaces where id = :'space'), 'none')`, { space });
 
+/** Server bookkeeping: per-space doc_count and bytes, and the global total, match the stored rows. */
+const byteInvariants = () =>
+  sql(`select coalesce((select bool_and(s.doc_count = coalesce(d.n, 0)) from orbit2.spaces s
+                 left join (select space_id, count(*) n from orbit2.docs group by space_id) d on d.space_id = s.id), true)::text
+     || '|' || coalesce((select bool_and(s.bytes = coalesce(d.b, 0)) from orbit2.spaces s
+                 left join (select space_id, sum(length(blob)) b from orbit2.docs group by space_id) d on d.space_id = s.id), true)::text
+     || '|' || (select t.bytes = (select coalesce(sum(bytes), 0) from orbit2.spaces) from orbit2.totals t)::text`);
+
 /** Every base64url rendering of `s` that would show up in an encoded plaintext, at all three byte alignments. */
 function b64Variants(s: string): string[] {
   const bytes = Buffer.from(s, "utf8");
@@ -278,6 +290,7 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
   let A: Device;
   let B: Device;
   let X: Device;
+  let V: Device;
   let first: Session;
   const sessions: Session[] = [];
 
@@ -505,18 +518,25 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
   });
 
   describe("c. pairing failures on the real relay", () => {
-    it("wrong PRS: A rejects and shows a new code, B is told to type it; the new code then pairs", async () => {
+    it("unpaired A creates the space from the code button; wrong PRS: A rejects and shows a new code, B is told to type it; the new code pairs", async () => {
       X = device("X", (db) => {
         db.tasks[S.xTask.id] = task(S.xTask.id, S.xTask.title) as never;
       });
-      sessions.push(await X.engine.createSpace());
+      // D has real settings, X (fresh) only defaults: D's settings must win in both directions.
       const D = device("D", (db) => {
         db.tasks[S.dTask.id] = task(S.dTask.id, S.dTask.title) as never;
       });
+      D.store.updateSettings({ wake: S.settings.dWake });
       const AX = X.initiator();
       const BD = D.responder();
-      void AX.start();
+      const phases: string[] = [];
+      AX.subscribe(() => phases.push(AX.getView().phase));
+      void AX.start(); // unpaired: createSpace + first push before the code shows (§5.6)
       const shown1 = await viewA(AX, "showing");
+      expect(phases).toContain("creating");
+      expect(X.engine.pairedSpace()).not.toBeNull();
+      expect(spaceRow(X.engine.pairedSpace()!).split("|")[0]).toBe(String(docCount(X.db())));
+      sessions.push(X.engine.session()!);
       void BD.submit(typo(shown1.code));
       await until(() => {
         const v = BD.getView();
@@ -545,6 +565,9 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
       expect(D.task(S.xTask.id)?.title).toBe(S.xTask.title);
       expect(X.task(S.dTask.id)?.title).toBe(S.dTask.title);
       expect(pairingState(again.code.slice(0, 3))).toBe("fetched");
+      expect(D.db().meta.settings.wake).toBe(S.settings.dWake);
+      expect(X.db().meta.settings.wake).toBe(S.settings.dWake);
+      expect(X.db().meta.settings.updatedAt).toBe(D.db().meta.settings.updatedAt);
     }, LONG);
 
     it("lookup typo: gone without a join (no guess used); closing the code marks the row closed", async () => {
@@ -624,6 +647,155 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
     }, LONG);
   });
 
+  describe("f. volume and concurrency", () => {
+    const VOL = 1200;
+    type PushArgs = { p_docs: { blob: string }[] };
+    type PullBody = { docs: { blob: string; rev: number }[]; rev: number; more: boolean };
+
+    it(`${VOL} docs (~3.6 MB ciphertext) go up in <= 512 KB / <= 500-item batches and come down in <= 1 MiB pages`, async () => {
+      V = device("V", (db) => {
+        for (let i = 0; i < VOL; i++) db.tasks[vid(i)] = task(vid(i), `${S.vol.title}${i}`, { notes: "n".repeat(2000) }) as never;
+      });
+      sessions.push(await V.engine.createSpace());
+      const pushes = V.pushes();
+      expect(pushes.length).toBeGreaterThanOrEqual(7);
+      for (const p of pushes) {
+        const docs = (p.args as PushArgs).p_docs;
+        expect(docs.length).toBeLessThanOrEqual(500);
+        expect(JSON.stringify(docs).length).toBeLessThanOrEqual(512 * 1024);
+        expect((p.body as { results: string[] }).results.every((r) => r === "ok")).toBe(true);
+      }
+      const n = docCount(V.db());
+      expect(spaceRow(V.engine.pairedSpace()!)).toBe(`${n}|${n}`);
+
+      // A device joins: the staging pull pages by bytes, in rev order, without gaps.
+      const W = device("W");
+      const sv = V.engine.session()!;
+      const preview = await W.engine.prepareJoin(sv.space, sv.master);
+      expect(preview.counts.tasks).toBe(VOL);
+      expect(preview.rev).toBe(n);
+      const pages = W.pulls();
+      expect(pages.length).toBeGreaterThanOrEqual(4);
+      let since = 0;
+      let rows = 0;
+      pages.forEach((pg, i) => {
+        const body = pg.body as PullBody;
+        expect(pg.args.p_since).toBe(since);
+        expect(body.docs.length === 1 || body.docs.reduce((t, d) => t + d.blob.length, 0) <= 1024 * 1024).toBe(true);
+        expect(body.docs.map((d) => d.rev)).toEqual(body.docs.map((_, j) => since + 1 + j));
+        expect(body.more).toBe(i < pages.length - 1);
+        since = body.rev;
+        rows += body.docs.length;
+      });
+      expect(rows).toBe(n);
+      await W.engine.commitJoin();
+      await W.engine.idle();
+      expect(Object.keys(W.db().tasks)).toHaveLength(VOL);
+      expect(W.outbox.size).toBe(0);
+      W.engine.stop();
+    }, LONG);
+
+    it("concurrent pushes from two devices while a third keeps pulling: every rev arrives, none is skipped", async () => {
+      const sv = V.engine.session()!;
+      const W = device("W2");
+      await W.engine.prepareJoin(sv.space, sv.master);
+      await W.engine.commitJoin();
+      await W.engine.idle();
+      const Y = device("Y");
+      await Y.engine.prepareJoin(sv.space, sv.master);
+      await Y.engine.commitJoin();
+      await Y.engine.idle();
+      for (let i = 0; i < 300; i++) {
+        V.edit(vid(i), { title: `${S.vol.edit}${i}` });
+        W.edit(vid(600 + i), { title: `${S.vol.edit}${600 + i}` });
+      }
+      let running = true;
+      let polls = 0;
+      const poller = (async () => {
+        while (running) {
+          await Y.engine.syncNow();
+          polls++;
+        }
+      })();
+      await Promise.all([V.engine.flush(), W.engine.flush()]);
+      running = false;
+      await poller;
+      await Y.engine.flush();
+      expect(polls).toBeGreaterThan(0);
+      for (const d of [V, W]) expect(d.pushes().flatMap((p) => (p.body as { results: string[] }).results).every((r) => r === "ok")).toBe(true);
+      for (let i = 0; i < 300; i++) {
+        expect(Y.task(vid(i))?.title).toBe(`${S.vol.edit}${i}`);
+        expect(Y.task(vid(600 + i))?.title).toBe(`${S.vol.edit}${600 + i}`);
+      }
+      const [, rev] = spaceRow(sv.space).split("|");
+      expect(JSON.parse(Y.storage.getItem(KEYS.sync)!).cursor).toBe(Number(rev));
+      // Revs stay unique and the newest row holds the space's rev.
+      expect(sql(`select (count(*) = count(distinct rev) and max(rev) = :'rev'::bigint)::text from orbit2.docs where space_id = :'space'`, { space: sv.space, rev })).toBe("true");
+      W.engine.stop();
+      Y.engine.stop();
+    }, LONG);
+  });
+
+  describe("g. server limits and error codes reach the client as typed errors", () => {
+    it("quota: a full space answers `quota` for a new doc (kept queued); an update that does not grow still goes up", async () => {
+      const space = V.engine.pairedSpace()!;
+      const count = spaceRow(space).split("|")[0];
+      sql(`update orbit2.limits set value = :'n'::bigint where name = 'space_max_docs'`, { n: count });
+      try {
+        V.edit(S.vol.prefix + "quota", task(S.vol.prefix + "quota", S.vol.quota));
+        V.edit(vid(1), { title: "kort" });
+        const mark = V.log.length;
+        expect(await kindOf(V.engine.flush())).toBe("quota");
+        const push = V.log.slice(mark).find((c) => c.fn === "orbit2_push")!;
+        expect([...(push.body as { results: string[] }).results].sort()).toEqual(["ok", "quota"]);
+        expect(V.sync()).toMatchObject({ phase: "error", errorKind: "quota" });
+        expect(V.outbox.has(`tasks/${S.vol.prefix}quota`)).toBe(true);
+        expect(V.outbox.has(`tasks/${vid(1)}`)).toBe(false);
+      } finally {
+        sql(`update orbit2.limits set value = 200000 where name = 'space_max_docs'`);
+      }
+      await V.engine.flush();
+      expect(V.sync()).toMatchObject({ phase: "idle", errorKind: null });
+      expect(V.outbox.size).toBe(0);
+      expect(row(space, await opaqueKey(V.engine.session()!, "tasks", S.vol.prefix + "quota"))).not.toBe("");
+    }, LONG);
+
+    it("rate limits: create_space and pair_open answer OR429, which the client shows as `rate`", async () => {
+      sql(`update orbit2.limits set value = 0 where name = 'create_space_per_hour'`);
+      try {
+        const R = device("R");
+        expect(await kindOf(R.engine.createSpace())).toBe("rate");
+        expect(R.engine.pairedSpace()).toBeNull();
+        expect(R.storage.getItem(KEYS.sync)).toBeNull();
+      } finally {
+        sql(`update orbit2.limits set value = 30 where name = 'create_space_per_hour'`);
+      }
+      sql(`update orbit2.limits set value = 0 where name = 'pair_open_per_hour'`);
+      try {
+        const AV = V.initiator();
+        void AV.start();
+        const v = await viewA(AV, "failed", 30_000); // after its retries with backoff (2 s, 4 s)
+        expect(v.error).toBe("rate");
+        const opens = V.log.filter((c) => c.fn === "orbit2_pair_open");
+        expect(opens).toHaveLength(3);
+        expect(opens.every((c) => (c.body as { code: string }).code === "OR429")).toBe(true);
+      } finally {
+        sql(`update orbit2.limits set value = 60 where name = 'pair_open_per_hour'`);
+      }
+    }, LONG);
+
+    it("OR413, 22P02, 22023, PGRST202 and 28000 are classified by body.code (never by message)", async () => {
+      const s = V.engine.session()!;
+      const junk = Array.from({ length: 501 }, () => ({ k: "A".repeat(32), updated_at: "2026-12-01T10:00:00.000Z", blob: "1.AA" }));
+      const errOf = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as SyncError);
+      expect(await errOf(V.transport.push(s.space, s.auth, junk))).toMatchObject({ kind: "server", code: "OR413" });
+      expect(await errOf(V.transport.client.rpc("orbit2_check", { p_space: "not-a-uuid", p_auth: s.auth }))).toMatchObject({ kind: "server", code: "22P02" });
+      expect(await errOf(V.relay.peek("AB1"))).toMatchObject({ kind: "server", code: "22023" });
+      expect(await errOf(V.transport.client.rpc("orbit2_check", { p_space: s.space, p_secret: s.auth }))).toMatchObject({ kind: "server-outdated", code: "PGRST202" });
+      expect(await errOf(V.transport.check(s.space, "A".repeat(43)))).toMatchObject({ kind: "auth", code: "28000" });
+    }, LONG);
+  });
+
   describe("e. the server holds no plaintext", () => {
     it("no title, note, list name, setting, master or auth in any blob, key, timestamp or pairing column", async () => {
       const needles = secretNeedles(sessions);
@@ -633,6 +805,7 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
       expect(plaintextHits([k])).toEqual([k]);
       expect(plaintextHits(needles)).toEqual([]);
       expect(Number(sql("select count(*) from orbit2.docs where blob !~ '^1\\.[A-Za-z0-9_-]+$'"))).toBe(0);
+      expect(byteInvariants()).toBe("true|true|true");
     }, LONG);
   });
 
@@ -685,10 +858,13 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
       expect(Object.keys(B.db().tasks).length).toBe(n);
       expect(await kindOf(A.engine.flush())).toBe("auth");
 
-      // Clean up X's space (X and D) the same way.
-      const sx = X.engine.pairedSpace()!;
-      await X.engine.leave(true);
-      expect(spaceRow(sx)).toBe("none");
+      // Clean up X's and V's spaces the same way; the server's byte bookkeeping still adds up.
+      for (const d of [X, V]) {
+        const sp = d.engine.pairedSpace()!;
+        await d.engine.leave(true);
+        expect(spaceRow(sp)).toBe("none");
+      }
+      expect(byteInvariants()).toBe("true|true|true");
     }, LONG);
   });
 });
