@@ -881,7 +881,13 @@ export function createSync(deps: SyncDeps) {
   /**
    * "Apparaat kwijt? Maak een nieuwe sleutel" (§5.8): pull with the old
    * session, push everything into a NEW space under a fresh M, delete the old
-   * space, then switch. Any failure deletes the new space and keeps the old creds.
+   * space, then switch. A failure before the old space is deleted deletes the
+   * new space and keeps the old creds. Once the new space holds everything, it
+   * is never deleted because deleting the OLD one failed: the answer to that
+   * delete may be lost after the server already deleted it (timeout, dropped
+   * connection, a proxy 5xx). Then `check(old)` decides: gone (28000) ⇒
+   * switch; still there ⇒ roll back as before; unknown ⇒ keep both spaces,
+   * keep the old creds and let the user try again.
    */
   async function rotate(): Promise<Session> {
     let result: Session;
@@ -949,12 +955,31 @@ export function createSync(deps: SyncDeps) {
             halt("changed-elsewhere");
             throw new Stale();
           }
-          await transport.deleteSpace(old.space, old.auth);
-          check(fresh);
         } catch (e) {
           await transport.deleteSpace(space, keys.auth).catch(() => {});
           if (e instanceof Stale) throw new SyncError(halted ?? "changed-elsewhere");
           throw e;
+        }
+        const isAuth = (e: unknown) => e instanceof SyncError && e.kind === "auth";
+        try {
+          await transport.deleteSpace(old.space, old.auth);
+        } catch (e) {
+          if (!isAuth(e)) {
+            // No answer we can trust: does the old space still exist?
+            let oldExists: boolean;
+            try {
+              await transport.check(old.space, old.auth);
+              oldExists = true;
+            } catch (c) {
+              if (!isAuth(c)) throw e; // unknown: keep both spaces and the old creds
+              oldExists = false;
+            }
+            if (oldExists) {
+              await transport.deleteSpace(space, keys.auth).catch(() => {});
+              throw e;
+            }
+          }
+          // 28000: the old space is already gone, so the new one is the only copy left.
         }
         const next: Creds = { v: 2, space, master, cursor: rev, pairedAt: iso(), reader };
         if (!saveCreds(storage, next, oldId)) {

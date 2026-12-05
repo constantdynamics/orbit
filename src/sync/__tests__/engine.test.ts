@@ -708,6 +708,52 @@ describe("rotate", () => {
     });
   }
 
+  /** delete_space(old) reaches the server (or not), but its answer is lost. */
+  function loseOldDelete(server: FakeServer, old: Session, { reaches, checkFails = false }: { reaches: boolean; checkFails?: boolean }) {
+    return server.use(async (call, next) => {
+      if (call.fn === "orbit2_delete_space" && call.args.p_space === old.space) {
+        if (reaches) await next();
+        return new Response(JSON.stringify({ code: "57014" }), { status: 500 }); // statement timeout / proxy 5xx
+      }
+      if (checkFails && call.fn === "orbit2_check" && call.args.p_space === old.space) return new Response("bad gateway", { status: 502 });
+      return next();
+    });
+  }
+
+  it("the old space was deleted but the answer got lost: switches to the new space (never deletes it)", async () => {
+    const server = new FakeServer();
+    const a = await paired(server, (d) => putTask(d.store, "t-1"));
+    const old = a.session;
+    loseOldDelete(server, old, { reaches: true });
+    const fresh = await a.engine.rotate();
+    expect([...server.spaces.keys()]).toEqual([fresh.space]);
+    expect(server.rows(fresh.space).length).toBeGreaterThan(0);
+    expect(a.creds()).toMatchObject({ space: fresh.space, master: fresh.master });
+    await a.engine.idle();
+    expect(a.sync()).toMatchObject({ phase: "idle", errorKind: null, paired: true, spaceId: fresh.space });
+  });
+
+  it("the delete of the old space failed and it still exists: rolls back (new space deleted, old creds kept)", async () => {
+    const server = new FakeServer();
+    const a = await paired(server, (d) => putTask(d.store, "t-1"));
+    const before = a.creds();
+    loseOldDelete(server, a.session, { reaches: false });
+    expect(await kindOf(a.engine.rotate())).toBe("server");
+    expect([...server.spaces.keys()]).toEqual([a.session.space]);
+    expect(a.creds()).toEqual(before);
+  });
+
+  it("the delete's answer got lost and the check fails too: keeps both spaces and the old creds", async () => {
+    const server = new FakeServer();
+    const a = await paired(server, (d) => putTask(d.store, "t-1"));
+    const before = a.creds();
+    loseOldDelete(server, a.session, { reaches: false, checkFails: true });
+    expect(await kindOf(a.engine.rotate())).toBe("server");
+    expect(server.spaces.size).toBe(2);
+    expect(server.spaces.has(a.session.space)).toBe(true);
+    expect(a.creds()).toEqual(before);
+  });
+
   it("requires online", async () => {
     const server = new FakeServer();
     let online = true;
