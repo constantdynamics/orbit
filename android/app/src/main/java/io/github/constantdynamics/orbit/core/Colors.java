@@ -5,16 +5,42 @@ public final class Colors {
 
     private Colors() {}
 
-    // Defaults: "ruimte" base + Nebula palette (src/domain/palette.ts).
-    public static final int BG = 0xFF0B1020;
-    public static final int SURFACE = 0xFF141B36;
-    public static final int SURFACE2 = 0xFF1B2445;
-    public static final int TEXT = 0xFFEEF1FF;
-    public static final int TEXT2 = 0xFFB4BBDA;
-    public static final int TEXT3 = 0xFF8790B5;
-    public static final int ACCENT = 0xFF9B8CFF;
-    public static final int ACCENT2 = 0xFF5DE4F0;
+    // Defaults: Planetarium "Ruimte" base + Aurora palette (src/domain/palette.ts BASES / DEFAULT_PALETTE).
+    public static final int BG = 0xFF0E0B24;
+    public static final int SURFACE = 0xFF18143A;
+    public static final int SURFACE2 = 0xFF221D4D;
+    public static final int TEXT = 0xFFF1EFFF;
+    public static final int TEXT2 = 0xFFB9B3DE;
+    public static final int TEXT3 = 0xFF918AC0;
+    public static final int ACCENT = 0xFF4BE3B0;
+    public static final int ACCENT2 = 0xFFA78BFA;
     public static final int ON_ACCENT = 0xFF0A0C14;
+    // AMOLED zwart grounds (text and accents are shared with Ruimte).
+    public static final int AMOLED_BG = 0xFF000000;
+    public static final int AMOLED_SURFACE = 0xFF0D0B1E;
+    public static final int AMOLED_SURFACE2 = 0xFF17142F;
+
+    // Fixed Planetarium colours (palette-independent).
+    /** Hairline colour (rgb of the web `line` token); its alpha comes from Theme.borderAlpha. */
+    public static final int BORDER_RGB = 0xFFC8BEFF;
+    /** Star dots of the star field. */
+    public static final int STAR = 0xFFEBE6FF;
+    /** Web --danger: "te laat". */
+    public static final int DANGER = 0xFFFF6B7A;
+    /** Category "slaap" (CATEGORY_COLORS.slaap). */
+    public static final int SLEEP = 0xFFB9A6FF;
+    public static final int BLACK = 0xFF000000;
+    public static final int WHITE = 0xFFFFFFFF;
+
+    /** Alpha channel 0..255. */
+    public static int alpha(int color) {
+        return (color >>> 24) & 255;
+    }
+
+    /** Fully opaque copy (RemoteViews tints must be opaque; put the alpha in setImageAlpha). */
+    public static int opaque(int color) {
+        return color | 0xFF000000;
+    }
 
     /** "#RRGGBB" / "#AARRGGBB" → ARGB, or fallback. */
     public static int parse(String hex, int fallback) {
