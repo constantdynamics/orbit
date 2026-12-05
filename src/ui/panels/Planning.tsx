@@ -164,7 +164,7 @@ function SleepCard() {
   const hours = Math.round(((wake + 1440 - sleep) % 1440) / 6) / 10;
   const steps = winddownTimeline(today, settings);
   return (
-    <Card aria-label="Slaapplanner" className="starry sleep-card">
+    <Card aria-label="Slaapplanner" className="starry sleep-card" style={{ ["--slaap" as string]: CATEGORY_COLORS.slaap } as CSSProperties}>
       <div className="flex items-center gap-3.5">
         <ActivityTile icon="bed" color={CATEGORY_COLORS.slaap} />
         <div className="flex-1 min-w-0">

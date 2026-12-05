@@ -90,7 +90,8 @@
 .plan-rest { padding: 4px 12px 4px 20px; }
 
 /* Slaapplanner: starry card with a dotted orbit spine through the wind-down steps. */
-.sleep-card { --slaap: #B9A6FF; display: flex; flex-direction: column; gap: 16px; }
+/* --slaap = CATEGORY_COLORS.slaap, set inline by Planning. */
+.sleep-card { display: flex; flex-direction: column; gap: 16px; }
 .sleep-headline { margin: 0; font-size: 1.875rem; font-weight: 600; line-height: 1.15; }
 .sleep-steps { position: relative; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .sleep-steps::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 24px; border-left: 2px dotted var(--accent-line); }
