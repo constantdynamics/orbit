@@ -181,7 +181,7 @@ export function decodeWeekPayload(str: string): DecodeResult {
 
 export type WeekImportSkip = { id: ID; title: string; reason: "bestaat al" | "eerder verwijderd" | "onbekende categorie" };
 export type WeekImportPlan = {
-  /** Categories to put: new ones, or existing ones whose name/colour changed (other fields kept). */
+  /** Categories to put: new ones, or existing ones whose colour changed (name and other fields kept). */
   categories: Category[];
   /** New routine moments to put. */
   moments: RoutineMoment[];
@@ -284,9 +284,10 @@ export function planWeekImport(
     if (!usedCats.has(id)) continue;
     const existing = db.categories[id];
     if (existing && !existing.deletedAt) {
-      if (existing.name === c.name && existing.color.toUpperCase() === c.color) continue;
-      categories.push({ ...existing, name: c.name, color: c.color, updatedAt: nowIso });
-      changedCats.push(c.name);
+      // An existing category keeps the user's name: a link only sets its colour ("Nieuwe kleur voor Werk").
+      if (existing.color.toUpperCase() === c.color) continue;
+      categories.push({ ...existing, color: c.color, updatedAt: nowIso });
+      changedCats.push(existing.name);
     } else {
       // New, or a deleted earlier import that a new moment needs again (revived).
       categories.push({

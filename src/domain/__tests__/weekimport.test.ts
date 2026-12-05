@@ -181,6 +181,22 @@ describe("planWeekImport", () => {
     expect(plan.summary.changedCats).toEqual(["Werk"]);
   });
 
+  it("never renames an existing category: only its colour follows the link", () => {
+    const d = db();
+    d.categories[CATEGORY_IDS.werk] = { ...d.categories[CATEGORY_IDS.werk], name: "Kantoor" };
+    const p = sample();
+    p.cats[0] = { ...p.cats[0], name: "Sportschool" };
+    const plan = planWeekImport(d, p, NOW, defaultSettings);
+    const werk = plan.categories.find((c) => c.id === CATEGORY_IDS.werk)!;
+    expect(werk).toMatchObject({ name: "Kantoor", color: "#8B5CF6" });
+    expect(plan.summary.changedCats).toEqual(["Kantoor"]);
+    // Same colour, other name: nothing to put.
+    p.cats[0].color = d.categories[CATEGORY_IDS.werk].color.toUpperCase();
+    const same = planWeekImport(d, p, NOW, defaultSettings);
+    expect(same.categories.map((c) => c.id)).toEqual(["wk-cat-pauze"]);
+    expect(same.summary.changedCats).toEqual([]);
+  });
+
   it("unchanged existing category is not put; new category without order gets the next order", () => {
     const p = sample();
     p.cats[0].color = defaultCategories()[CATEGORY_IDS.werk].color;
