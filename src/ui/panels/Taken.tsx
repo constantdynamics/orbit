@@ -1,24 +1,19 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { dateKey, formatShort, relativeDay } from "@/domain/dates";
-import { doneOn, isLive, listCounts, listTasks, smartCounts, smartList, type TaskGroup } from "@/domain/tasks";
+import { doneOn, isLive, listTasks, smartList, type TaskGroup } from "@/domain/tasks";
 import type { SmartListId, Task } from "@/domain/types";
 import { actions } from "@/store/actions";
 import { useDb, useToday } from "@/store/hooks";
-import { sortedLists } from "@/store/selectors";
-import { Button, Chip, cx, Empty, Icon, IconButton } from "@/ui/kit";
+import { Button, Chip, cx, Empty, Icon, IconButton, Planet } from "@/ui/kit";
 import { Panel } from "@/ui/shell/Panel";
 import { navigate } from "@/ui/shell/router";
+import { listStats, planetLabel, type PlanetStat } from "@/ui/tasks/listStats";
 import { ListSheet } from "@/ui/tasks/ListSheet";
 import { QuickAdd } from "@/ui/tasks/QuickAdd";
 import { TaskRow, type RowContext } from "@/ui/tasks/TaskRow";
 import { TaskSheet } from "@/ui/tasks/TaskSheet";
 
-const SMART: { id: SmartListId; label: string; icon: string }[] = [
-  { id: "vandaag", label: "Vandaag", icon: "sun-horizon" },
-  { id: "binnenkort", label: "Binnenkort", icon: "calendar-dots" },
-  { id: "ooit", label: "Ooit", icon: "planet" },
-];
 const isSmart = (id: string): id is SmartListId => id === "vandaag" || id === "binnenkort" || id === "ooit";
 const HINT_KEY = "orbit:v2:hint-swipe";
 
@@ -40,6 +35,23 @@ function groupTitle(g: TaskGroup, smart: SmartListId | null, today: string): { t
   return null;
 }
 
+/** One list as a planet chip (SPEC §6b): dot (ringed for smart lists), name, open count, done today. */
+function PlanetChip({ p, active, onClick }: { p: PlanetStat; active: boolean; onClick: () => void }) {
+  return (
+    <Chip active={active} onClick={onClick} aria-label={planetLabel(p)} className="planet-chip">
+      <Planet color={p.color} ring={p.ring} size={p.ring ? 12 : 14} />
+      <span className="planet-name">{p.name}</span>
+      <span className="count">{p.open}</span>
+      {p.done ? (
+        <span className="planet-done">
+          <Icon name="check" size={14} />
+          {p.done}
+        </span>
+      ) : null}
+    </Chip>
+  );
+}
+
 export function Taken({ companion, list }: { companion?: boolean; list: string | null }) {
   const db = useDb();
   const today = useToday();
@@ -59,7 +71,6 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
     }
   }, []);
 
-  const lists = useMemo(() => sortedLists(db), [db]);
   const ownList = !isSmart(sel) && isLive(db.lists[sel]) ? db.lists[sel] : null;
   const smart: SmartListId | null = isSmart(sel) ? sel : ownList ? null : "vandaag";
   const current = smart ?? ownList!.id;
@@ -70,8 +81,7 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
     if (!companion) navigate(`/taken/${id}`, { replace: true });
   };
 
-  const sCounts = useMemo(() => smartCounts(db.tasks, today), [db.tasks, today]);
-  const lCounts = useMemo(() => listCounts(db.tasks, db.lists), [db.tasks, db.lists]);
+  const planets = useMemo(() => listStats(db.tasks, db.lists, today, (iso) => dateKey(new Date(iso))), [db.tasks, db.lists, today]);
 
   const groups: TaskGroup[] = useMemo(() => {
     if (smart) return smartList(db.tasks, smart, today);
@@ -90,6 +100,7 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
 
   const ctx: RowContext = { today, showList: !!smart, showDue: !smart || smart === "ooit", lists: db.lists };
   const openCount = groups.reduce((n, g) => n + g.tasks.length, 0);
+  const doneToday = planets.smart[0].done;
   const dismissHint = () => {
     setHint(false);
     try {
@@ -99,6 +110,18 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
     }
   };
 
+  const empty = (() => {
+    if (ownList)
+      return {
+        icon: ownList.icon,
+        title: "Nog leeg",
+        text: shopping ? "Typ hierboven wat je nodig hebt, bijv. ‘melk, eieren en brood’." : "Voeg hierboven je eerste taak toe.",
+      };
+    if (smart === "vandaag" && doneToday)
+      return { icon: "check-circle", title: "Alles gedaan voor vandaag", text: `${doneToday === 1 ? "1 taak" : `${doneToday} taken`} afgevinkt. Geniet ervan — of haal iets naar voren uit Binnenkort.` };
+    return EMPTY[smart!];
+  })();
+
   const title = smart ? "Taken" : ownList!.name;
   return (
     <Panel
@@ -107,79 +130,74 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
       sub={smart ? undefined : shopping ? "Boodschappenlijst" : "Eigen lijst"}
       actions={ownList ? <IconButton icon="pencil-simple" label="Lijst bewerken" onClick={() => setListSheet("edit")} /> : undefined}
     >
-      <QuickAdd listId={ownList?.id ?? null} smart={smart} shopping={shopping} />
+      <div className="taken">
+        <QuickAdd listId={ownList?.id ?? null} smart={smart} shopping={shopping} />
 
-      <nav aria-label="Lijsten" className="-mx-4 px-4 overflow-x-auto scroll-quiet">
-        <div className="flex gap-2 w-max pb-1">
-          {SMART.map((s) => (
-            <Chip key={s.id} icon={s.icon} active={current === s.id} count={sCounts[s.id]} onClick={() => choose(s.id)}>
-              {s.label}
-            </Chip>
-          ))}
-          <span className="w-px self-stretch bg-line mx-1" aria-hidden="true" />
-          {lists.map((l) => (
-            <Chip key={l.id} icon={l.icon} active={current === l.id} count={lCounts[l.id] ?? 0} onClick={() => choose(l.id)} style={l.color ? ({ "--ic1": l.color } as React.CSSProperties) : undefined}>
-              {l.name}
-            </Chip>
-          ))}
-          <Chip icon="plus" onClick={() => setListSheet("new")} aria-label="Nieuwe lijst">
-            Lijst
-          </Chip>
-        </div>
-      </nav>
-
-      {openCount === 0 ? (
-        smart ? (
-          <Empty {...EMPTY[smart]} />
-        ) : (
-          <Empty icon={ownList!.icon} title="Nog leeg" text={shopping ? "Typ hierboven wat je nodig hebt." : "Voeg hierboven je eerste taak toe."} />
-        )
-      ) : (
-        <div className="flex flex-col gap-4">
-          {groups
-            .filter((g) => g.tasks.length)
-            .map((g) => {
-              const head = groupTitle(g, smart, today);
-              return (
-                <div key={g.id} role={head ? "group" : undefined} aria-label={head?.text}>
-                  {head ? <h3 className={cx("label mb-1", head.danger && "text-danger")}>{head.text}</h3> : null}
-                  <div className="divide">
-                    {g.tasks.map((t) => (
-                      <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} onSwiped={hint ? dismissHint : undefined} />
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          {hint ? (
-            <p className="m-0 flex items-center gap-2 text-sm text-text3">
-              <Icon name="hand-swipe-right" size={18} />
-              Veeg naar rechts om af te vinken
-            </p>
-          ) : null}
-        </div>
-      )}
-
-      {done.length ? (
-        <details className="group">
-          <summary className="flex items-center gap-2 min-h-11 cursor-pointer list-none text-text2">
-            <Icon name="check-circle" size={18} />
-            <span className="font-medium">{smart === "vandaag" ? "Vandaag gedaan" : "Afgevinkt"}</span>
-            <span className="tnum text-text3">{done.length}</span>
-            <Icon name="caret-down" size={16} className="ml-auto transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="divide mt-1">
-            {done.map((t) => (
-              <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} />
+        <nav aria-label="Lijsten" className="planets">
+          <div role="group" aria-label="Slimme lijsten" className="planet-row">
+            {planets.smart.map((p) => (
+              <PlanetChip key={p.id} p={p} active={current === p.id} onClick={() => choose(p.id)} />
             ))}
           </div>
-          {ownList ? (
-            <Button variant="ghost" size="sm" icon="broom" className="mt-2" onClick={() => actions.clearDone(ownList.id)}>
-              Afgevinkte opruimen
-            </Button>
-          ) : null}
-        </details>
-      ) : null}
+          <div role="group" aria-label="Eigen lijsten" className="planet-row">
+            {planets.own.map((p) => (
+              <PlanetChip key={p.id} p={p} active={current === p.id} onClick={() => choose(p.id)} />
+            ))}
+            <Chip icon="plus" onClick={() => setListSheet("new")} aria-label="Nieuwe lijst" className="planet-new">
+              Lijst
+            </Chip>
+          </div>
+        </nav>
+
+        {openCount === 0 ? (
+          <Empty icon={empty.icon} title={empty.title} text={empty.text} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {groups
+              .filter((g) => g.tasks.length)
+              .map((g) => {
+                const head = groupTitle(g, smart, today);
+                return (
+                  <div key={g.id} role={head ? "group" : undefined} aria-label={head?.text}>
+                    {head ? <h3 className={cx("label task-group-label", head.danger && "text-danger")}>{head.text}</h3> : null}
+                    <div className="divide task-list">
+                      {g.tasks.map((t) => (
+                        <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} onSwiped={hint ? dismissHint : undefined} />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            {hint ? (
+              <p className="swipe-hint">
+                <Icon name="hand-swipe-right" size={18} />
+                Veeg naar rechts om af te vinken
+              </p>
+            ) : null}
+          </div>
+        )}
+
+        {done.length ? (
+          <details className="group task-done">
+            <summary>
+              <Icon name="check-circle" size={20} className="text-accent" />
+              <span className="font-medium text-text">{smart === "vandaag" ? "Vandaag gedaan" : "Afgevinkt"}</span>
+              <span className="tnum text-text2">{done.length}</span>
+              <Icon name="caret-down" size={16} className="ml-auto transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="divide task-list">
+              {done.map((t) => (
+                <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} />
+              ))}
+            </div>
+            {ownList ? (
+              <Button variant="ghost" size="sm" icon="broom" className="mt-2" onClick={() => actions.clearDone(ownList.id)}>
+                Afgevinkte opruimen
+              </Button>
+            ) : null}
+          </details>
+        ) : null}
+      </div>
 
       <TaskSheet taskId={openTask} onClose={() => setOpenTask(null)} />
       <ListSheet
