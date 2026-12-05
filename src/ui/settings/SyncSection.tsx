@@ -17,7 +17,7 @@ import { cryptoAvailable } from "@/sync/keys";
 import { getInitiator, getResponder } from "@/sync/pairing/active";
 import { formatCode } from "@/sync/pairing/code";
 import { type KoppelRequest, parseScanned, pendingKoppel, setPendingKoppel, subscribeKoppel } from "@/sync/pairing/link";
-import { Button, Icon, SectionHeader, Sheet } from "@/ui/kit";
+import { Button, Icon, Sheet } from "@/ui/kit";
 import { getRoute, navigate } from "@/ui/shell/router";
 import { syncLabel } from "@/ui/shell/Sidebar";
 import { NOT_A_CODE, spelled } from "./pairing/copy";
@@ -104,8 +104,11 @@ export function SyncSection({ koppel }: { koppel: boolean }) {
   if (sync.unsynced) lines.push(STATUS_TEXT.unsynced(sync.unsynced));
 
   return (
-    <section aria-labelledby="koppelen" id="sectie-sync" className="card starry flex flex-col gap-3.5">
-      <SectionHeader id="koppelen" icon="devices" title="Apparaten koppelen" className="mb-0" />
+    <section aria-labelledby="koppelen" id="sectie-sync" className="card starry meer-card">
+      <h2 id="koppelen" className="card-title">
+        <Icon name="devices" size={22} />
+        Apparaten koppelen
+      </h2>
 
       {koppel && pending ? <KoppelCard req={pending} paired={paired} cryptoOk={cryptoOk} /> : null}
 
