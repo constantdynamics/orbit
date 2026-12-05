@@ -221,13 +221,29 @@ describe("planWeekImport", () => {
     expect(again.summary).toEqual({ perDay: { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }, newCats: [], changedCats: [] });
   });
 
-  it("a deleted moment with the same id is skipped too (never resurrected)", () => {
+  it("a deleted moment with the same id is not silently resurrected: it is reported as deleted earlier", () => {
     const d = db();
     const first = planWeekImport(d, sample(), NOW, defaultSettings);
     d.moments["wk-lunch"] = { ...first.moments[1], deletedAt: NOW };
     const plan = planWeekImport(d, sample(), NOW, defaultSettings);
-    expect(plan.skipped).toEqual([{ id: "wk-lunch", title: "Lunch", reason: "bestaat al" }]);
+    expect(plan.skipped).toEqual([{ id: "wk-lunch", title: "Lunch", reason: "eerder verwijderd" }]);
     expect(plan.categories.map((c) => c.id)).toEqual([CATEGORY_IDS.werk]); // Pauze only used by the skipped block
+  });
+
+  it("after Undo (every block a tombstone) the user can add the week again: revive keeps the ids", () => {
+    const d = db();
+    const first = planWeekImport(d, sample(), NOW, defaultSettings);
+    for (const c of first.categories) d.categories[c.id] = { ...c, deletedAt: NOW };
+    for (const m of first.moments) d.moments[m.id] = { ...m, deletedAt: NOW };
+    const later = "2026-12-06T10:00:00.000Z";
+    const plan = planWeekImport(d, sample(), later, defaultSettings);
+    expect(plan.moments).toEqual([]);
+    expect(plan.skipped.every((s) => s.reason === "eerder verwijderd")).toBe(true);
+    const again = planWeekImport(d, sample(), later, defaultSettings, { revive: true });
+    expect(again.moments.map((m) => m.id)).toEqual(first.moments.map((m) => m.id));
+    expect(again.moments.every((m) => m.deletedAt === null && m.updatedAt === later && m.createdAt === NOW)).toBe(true);
+    expect(again.skipped).toEqual([]);
+    expect(again.categories.map((c) => c.id)).toContain("wk-cat-pauze"); // the deleted imported category comes back too
   });
 
   it("summary per day, sorted by start", () => {

@@ -14,8 +14,8 @@ const WEEKDAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const blocks = (n: number) => (n === 1 ? "1 blok" : `${n} blokken`);
 
-function plan(db: Collections, payload: WeekPayload, nowIso: string): WeekImportPlan {
-  return planWeekImport(db, payload, nowIso, db.meta.settings as Pick<Settings, "freeDays">);
+function plan(db: Collections, payload: WeekPayload, nowIso: string, revive: boolean): WeekImportPlan {
+  return planWeekImport(db, payload, nowIso, db.meta.settings as Pick<Settings, "freeDays">, { revive });
 }
 
 /** Apply a plan in one store transaction (one undo), like importBackup. */
@@ -48,7 +48,9 @@ function WeekImport({ raw }: { raw: string }) {
   const db = useDb();
   const decoded = useMemo(() => decodeWeekPayload(raw), [raw]);
   const [nowIso] = useState(() => new Date().toISOString());
-  const p = useMemo(() => (decoded.ok ? plan(db, decoded.payload, nowIso) : null), [db, decoded, nowIso]);
+  // Blocks deleted earlier (Undo, or removed later) come back only when the user asks for it.
+  const [revive, setRevive] = useState(false);
+  const p = useMemo(() => (decoded.ok ? plan(db, decoded.payload, nowIso, revive) : null), [db, decoded, nowIso, revive]);
   const close = () => clearWeekLink();
 
   if (!decoded.ok || !p) {
@@ -74,7 +76,8 @@ function WeekImport({ raw }: { raw: string }) {
 
   const payload = decoded.payload;
   const existing = p.skipped.filter((s) => s.reason === "bestaat al").length;
-  const unknown = p.skipped.length - existing;
+  const deleted = p.skipped.filter((s) => s.reason === "eerder verwijderd").length;
+  const unknown = p.skipped.length - existing - deleted;
   const nothing = p.moments.length === 0 && !p.settingsPatch;
 
   if (nothing) {
@@ -84,14 +87,29 @@ function WeekImport({ raw }: { raw: string }) {
         onClose={close}
         title="Vaste week"
         footer={
-          <Button variant="primary" className="ml-auto" onClick={close}>
-            Sluiten
-          </Button>
+          deleted ? (
+            <div className="flex gap-2 justify-end w-full">
+              <Button variant="ghost" onClick={close}>
+                Sluiten
+              </Button>
+              <Button variant="primary" icon="arrow-counter-clockwise" onClick={() => setRevive(true)}>
+                Opnieuw toevoegen
+              </Button>
+            </div>
+          ) : (
+            <Button variant="primary" className="ml-auto" onClick={close}>
+              Sluiten
+            </Button>
+          )
         }
       >
         <p className="m-0 flex items-start gap-2.5 font-body leading-normal">
-          <Icon name="check-circle" size={20} className="text-accent shrink-0 mt-0.5" />
-          {p.skipped.length ? "Deze week staat er al in." : "Deze link bevat geen blokken."}
+          <Icon name={deleted ? "info" : "check-circle"} size={20} className="text-accent shrink-0 mt-0.5" />
+          {deleted
+            ? `Je hebt ${deleted === p.skipped.length ? "deze week" : blocks(deleted)} eerder verwijderd.`
+            : p.skipped.length
+              ? "Deze week staat er al in."
+              : "Deze link bevat geen blokken."}
         </p>
       </Sheet>
     );
@@ -112,7 +130,7 @@ function WeekImport({ raw }: { raw: string }) {
 
   const add = () => {
     // Re-plan against the latest data (sync may have brought blocks in meanwhile).
-    const fresh = plan(store.getState().db, payload, new Date().toISOString());
+    const fresh = plan(store.getState().db, payload, new Date().toISOString(), revive);
     if (fresh.moments.length || fresh.settingsPatch) apply(fresh);
     clearWeekLink();
     navigate("/week");
@@ -158,7 +176,7 @@ function WeekImport({ raw }: { raw: string }) {
           </ul>
         ) : null}
 
-        {newCats.length || changedCats.length || school !== undefined || existing || unknown ? (
+        {newCats.length || changedCats.length || school !== undefined || existing || deleted || unknown ? (
           <ul className="wi-notes">
             {newCats.length ? (
               <li>
@@ -200,6 +218,17 @@ function WeekImport({ raw }: { raw: string }) {
               <li>
                 <Icon name="check-circle" size={18} className="text-text2 shrink-0" />
                 <span>Al aanwezig: {blocks(existing)}</span>
+              </li>
+            ) : null}
+            {deleted ? (
+              <li>
+                <Icon name="arrow-counter-clockwise" size={18} className="text-text2 shrink-0" />
+                <span className="flex flex-wrap items-center gap-x-2">
+                  Eerder verwijderd: {blocks(deleted)}
+                  <Button size="sm" variant="ghost" onClick={() => setRevive(true)}>
+                    Ook terugzetten
+                  </Button>
+                </span>
               </li>
             ) : null}
             {unknown ? (

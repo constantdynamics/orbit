@@ -179,7 +179,7 @@ export function decodeWeekPayload(str: string): DecodeResult {
 
 // ---- plan ------------------------------------------------------------------------
 
-export type WeekImportSkip = { id: ID; title: string; reason: "bestaat al" | "onbekende categorie" };
+export type WeekImportSkip = { id: ID; title: string; reason: "bestaat al" | "eerder verwijderd" | "onbekende categorie" };
 export type WeekImportPlan = {
   /** Categories to put: new ones, or existing ones whose name/colour changed (other fields kept). */
   categories: Category[];
@@ -205,14 +205,17 @@ const stamp = (id: ID, nowIso: ISODateTime): DocMeta => ({ id, createdAt: nowIso
 
 /**
  * What adding the week would change. Pure: the caller puts the returned docs and
- * applies settingsPatch. Moments whose id already exists (also deleted ones) are
- * skipped; categories are only created/updated when a new moment uses them.
+ * applies settingsPatch. Moments whose id already exists are skipped ("bestaat
+ * al"); deleted ones too ("eerder verwijderd"), unless `revive`: the user asked
+ * to add them again (same id, a newer stamp, so every device converges).
+ * Categories are only created/updated when a new moment uses them.
  */
 export function planWeekImport(
   db: Pick<Collections, "categories" | "moments">,
   payload: WeekPayload,
   nowIso: ISODateTime,
   current?: Pick<Settings, "freeDays">,
+  opts: { revive?: boolean } = {},
 ): WeekImportPlan {
   // Payload category id → target doc id. An existing live category keeps its id
   // (so a payload can reuse the seeded CATEGORY_IDS); otherwise "wk-cat-<id>".
@@ -234,8 +237,13 @@ export function planWeekImport(
   const usedCats = new Set<ID>();
   for (const b of payload.blocks) {
     const id = weekMomentId(b.id);
-    if (db.moments[id]) {
+    const prev = db.moments[id];
+    if (prev && !prev.deletedAt) {
       skipped.push({ id, title: b.t, reason: "bestaat al" });
+      continue;
+    }
+    if (prev && !opts.revive) {
+      skipped.push({ id, title: b.t, reason: "eerder verwijderd" });
       continue;
     }
     const categoryId = resolveCat(b.c);
@@ -246,6 +254,7 @@ export function planWeekImport(
     if (categoryId) usedCats.add(categoryId);
     moments.push({
       ...stamp(id, nowIso),
+      ...(prev?.createdAt ? { createdAt: prev.createdAt } : {}),
       kind: "routine",
       title: b.t,
       categoryId,
