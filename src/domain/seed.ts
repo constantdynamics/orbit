@@ -1,5 +1,6 @@
 // Defaults for a fresh install. Default lists/categories use FIXED ids so two
 // devices that both start fresh merge cleanly when paired (same id ⇒ one doc).
+import { DEFAULT_FREE_DAYS, normalizeFreeDayPrefs } from "./freedays";
 import { CATEGORY_COLORS, DEFAULT_PALETTE } from "./palette";
 import type { Category, Collections, ISODateTime, Settings, SettingsDoc, TaskList, TimerDoc } from "./types";
 
@@ -21,6 +22,8 @@ export const defaultSettings: Settings = {
   winddown: { enabled: false, remind: false },
   notify: { enabled: false, prep: true, start: true, timer: true, morning: true },
   energy: null,
+  // Feestdagen vrij by default; school holidays off for new installs.
+  freeDays: { ...DEFAULT_FREE_DAYS, periods: [] },
   onboarded: false,
 };
 
@@ -89,6 +92,7 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     morningPlan: { ...d.morningPlan, ...(v.morningPlan ?? {}) },
     winddown: { ...d.winddown, ...(v.winddown ?? {}) },
     notify: { ...d.notify, ...(v.notify ?? {}) },
+    freeDays: normalizeFreeDayPrefs(v.freeDays),
   };
 }
 
