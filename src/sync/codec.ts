@@ -6,6 +6,8 @@
 //   blob      = "1." + b64u(iv(12) || AES-GCM(enc, iv, P, AAD))      (≤ 65 536 chars)
 //
 // open() never throws: it returns {ok:true, coll, doc} or {ok:false, why}.
+// Besides the §3 shape rules, open() also requires the singletons' fixed ids
+// (settings/"settings", timer/"timer").
 import type { CollName } from "@/domain/types";
 import type { AnyDoc } from "@/store/store";
 import { concat, fromB64u, fromUtf8, own, randomBytes, toB64u, utf8 } from "./bytes";
@@ -29,6 +31,13 @@ export const isColl = (c: unknown): c is CollName => typeof c === "string" && CO
 
 /** Canonical Date.prototype.toISOString() output (24 chars). */
 export const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** True when `s` is exactly what toISOString() produces for a real instant (regex AND round trip). */
+export function isCanonicalTs(s: unknown): s is string {
+  if (typeof s !== "string" || !TS_RE.test(s)) return false;
+  const t = Date.parse(s);
+  return Number.isFinite(t) && new Date(t).toISOString() === s;
+}
 export const K_RE = /^[A-Za-z0-9_-]{32}$/;
 export const MAX_BLOB = 65_536;
 const IV_LEN = 12;
@@ -59,7 +68,7 @@ export const aadFor = (k: string, updatedAt: string): string => `orbit2/v1|1|${k
 export async function seal(s: NameKey & EncKey, coll: CollName, doc: AnyDoc, opts: { iv?: Uint8Array } = {}): Promise<WireDoc> {
   if (!isColl(coll)) throw new TypeError("unknown collection");
   if (typeof doc?.id !== "string" || !doc.id) throw new TypeError("doc without id");
-  if (typeof doc.updatedAt !== "string" || !TS_RE.test(doc.updatedAt)) throw new TypeError("non-canonical updatedAt");
+  if (!isCanonicalTs(doc.updatedAt)) throw new TypeError("non-canonical updatedAt");
   const k = await opaqueKey(s, coll, doc.id);
   const iv = opts.iv ? own(opts.iv) : randomBytes(IV_LEN);
   if (iv.length !== IV_LEN) throw new TypeError("iv must be 12 bytes");
@@ -107,6 +116,8 @@ export async function open(s: EncKey, w: unknown, reader: number = READER): Prom
     if (!isColl(c) || !d || typeof d !== "object" || Array.isArray(d)) return { ok: false, why: "shape" };
     const doc = d as AnyDoc;
     if (typeof doc.id !== "string" || !doc.id || doc.updatedAt !== updated_at) return { ok: false, why: "shape" };
+    // The singletons have fixed ids; anything else would overwrite meta.settings/timer with a stray doc.
+    if ((c === "settings" || c === "timer") && doc.id !== c) return { ok: false, why: "shape" };
     return { ok: true, coll: c, doc };
   } catch {
     // Defensive: open() must never reject (one bad row may not sink a page).

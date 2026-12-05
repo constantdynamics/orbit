@@ -89,14 +89,17 @@ export function createRpcClient(opts: RpcClientOptions = {}): RpcClient {
         outer?.removeEventListener("abort", onAbort);
       }
       let body: unknown = null;
+      let parsed = true;
       if (text) {
         try {
           body = JSON.parse(text);
         } catch {
-          throw new SyncError("server", { code: `HTTP${status}` });
+          parsed = false;
         }
       }
-      if (status < 200 || status >= 300) throw errorFromResponse(status, body);
+      // Errors are classified by status + body.code only (a proxy's HTML 404 still means "function not found").
+      if (status < 200 || status >= 300) throw errorFromResponse(status, parsed ? body : null);
+      if (!parsed) throw new SyncError("server", { code: `HTTP${status}` });
       return body as T;
     },
   };
