@@ -1,12 +1,12 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { findOccurrence, parseOccurrenceKey, prepEntries } from "@/domain/agenda";
 import { DAY_SHORT, formatLong, hhmmOf } from "@/domain/dates";
 import type { Occurrence } from "@/domain/types";
 import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { useDb, useSettings } from "@/store/hooks";
-import { Button, Check, Field, Icon, Sheet } from "@/ui/kit";
+import { Button, Check, Field, Icon, Planet, Sheet } from "@/ui/kit";
 import { MomentEditor } from "./MomentEditor";
 
 /** One concrete occurrence: preparation checklist and "alleen deze keer" changes. */
@@ -65,28 +65,29 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
   const days = routine ? moment.weekdays.map((d) => DAY_SHORT[d]).join(", ") : null;
   const durationMin = Math.max(5, Math.round((occ.endMs - occ.startMs) / 60_000));
 
+  const longDate = formatLong(occ.date);
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-start gap-3">
-        <span className="grid place-items-center w-12 h-12 rounded-2xl flex-none" style={{ background: `color-mix(in srgb, ${occ.color} 18%, transparent)`, color: occ.color }}>
-          <Icon name={occ.icon ?? cat?.icon ?? "calendar-blank"} size={26} />
+      <div className="flex items-start gap-3.5">
+        <span className="plan-tile" style={{ ["--cat" as string]: occ.color } as CSSProperties} aria-hidden="true">
+          <Icon name={occ.icon ?? cat?.icon ?? "calendar-blank"} size={24} />
         </span>
-        <div className="min-w-0">
-          <p className="m-0 font-semibold capitalize">{formatLong(occ.date)}</p>
+        <div className="min-w-0 flex flex-col gap-0.5">
+          <p className="m-0 text-base font-semibold">{longDate.charAt(0).toUpperCase() + longDate.slice(1)}</p>
           <p className="m-0 text-text2 tnum">{occ.allDay ? "Hele dag" : `${occ.start}–${occ.end}`}</p>
-          <p className="m-0 mt-1 text-sm text-text2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="inline-flex items-center gap-1">
+          <p className="m-0 mt-1 text-[0.8125rem] text-text2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
               <Icon name={routine ? "arrows-clockwise" : "calendar-dots"} size={14} />
               {routine ? `Vast · elke ${days}` : "Los · op datum"}
             </span>
             {cat && !cat.deletedAt ? (
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full" style={{ background: cat.color }} />
+                <Planet color={cat.color} size={8} />
                 {cat.name}
               </span>
             ) : null}
             {occ.changed ? (
-              <span className="inline-flex items-center gap-1 text-warning">
+              <span className="inline-flex items-center gap-1.5 text-warning">
                 <Icon name="calendar-x" size={14} />
                 Deze week aangepast
               </span>
@@ -97,12 +98,12 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
 
       {entries.length ? (
         <section aria-label="Voorbereiding">
-          <h3 className="label mb-1">
+          <h3 className="label mb-1 tnum">
             Voorbereiding · {entries.filter((e) => e.done).length} van {entries.length} klaar
           </h3>
-          <ul className="m-0 p-0 list-none divide">
+          <ul className="m-0 p-0 list-none">
             {entries.map((e) => (
-              <li key={e.step.id} className="flex items-center gap-3 min-h-12">
+              <li key={e.step.id} className="plan-step">
                 <Check
                   checked={e.done}
                   onToggle={() => {
@@ -111,9 +112,9 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
                   }}
                   label={`${e.step.title}: ${e.done ? "niet gedaan" : "gedaan"}`}
                 />
-                <span className="w-12 text-sm text-text2 tnum">{hhmmOf(e.atMs)}</span>
-                <span className={e.done ? "flex-1 line-through text-text3" : "flex-1"}>{e.step.title}</span>
-                <Icon name={e.step.remind ? "bell-ringing" : "bell-slash"} size={18} className={e.step.remind ? "text-accent" : "text-text3"} label={e.step.remind ? "Herinnering aan" : "Herinnering uit"} />
+                <span className="plan-step-time tnum">{hhmmOf(e.atMs)}</span>
+                <span className={e.done ? "flex-1 min-w-0 line-through text-text3" : "flex-1 min-w-0"}>{e.step.title}</span>
+                <Icon name={e.step.remind ? "bell-ringing" : "bell-slash"} size={18} className={e.step.remind ? "text-accent mr-3" : "text-text3 mr-3"} label={e.step.remind ? "Herinnering aan" : "Herinnering uit"} />
               </li>
             ))}
           </ul>
@@ -123,22 +124,23 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
       {occ.notes ? <p className="m-0 text-text2 whitespace-pre-line">{occ.notes}</p> : null}
 
       {moving ? (
-        <section aria-label="Alleen deze keer verplaatsen" className="flex flex-col gap-3 p-3 rounded-2xl bg-surface2">
-          <p className="m-0 text-sm font-medium">{routine ? "Alleen deze keer anders" : "Verplaatsen"}</p>
+        <section aria-label="Alleen deze keer verplaatsen" className="inset occ-move flex flex-col gap-3">
+          <p className="m-0 text-[0.9375rem] font-semibold">{routine ? "Alleen deze keer anders" : "Verplaatsen"}</p>
           <Field label="Datum">
-            <input type="date" className="input" style={{ background: "var(--surface)" }} value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Van">
-              <input type="time" className="input" style={{ background: "var(--surface)" }} value={start} onChange={(e) => setStart(e.target.value)} />
+              <input type="time" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
             </Field>
             <Field label="Tot">
-              <input type="time" className="input" style={{ background: "var(--surface)" }} value={end} onChange={(e) => setEnd(e.target.value)} />
+              <input type="time" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
             </Field>
           </div>
           <div className="flex gap-2">
             <Button
               variant="primary"
+              className="flex-1"
               onClick={() => {
                 actions.editOccurrence(occ.key, { start, end, ...(date !== occ.date ? { date } : {}) }, "this");
                 onClose();
@@ -153,7 +155,7 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
         </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="occ-actions">
         {!occ.allDay && occ.endMs > Date.now() ? (
           <Button
             variant="primary"

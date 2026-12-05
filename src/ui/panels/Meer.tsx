@@ -33,22 +33,22 @@ export function Meer({ section, query }: { section: string | null; query: URLSea
   useEffect(() => {
     const id = section ? SECTION_IDS[section] : null;
     if (!id) return;
-    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: scrollBehavior() }), 60);
     return () => clearTimeout(t);
   }, [section]);
 
   return (
-    <Panel title="Meer">
+    <Panel title="Meer" className="meer-panel" stackGap="1rem">
       {elsewhere.length ? (
-        <nav aria-label="Snel naar" className="card flex flex-col gap-1">
-          <p className="label m-0 mb-1">
-            <Icon name="arrow-right" size={16} />
+        <nav aria-label="Snel naar" className="card meer-jump">
+          <p className="card-title">
+            <Icon name="arrow-right" size={22} />
             Snel naar
           </p>
           <div className="flex flex-wrap gap-2">
             {elsewhere.map((t) => (
-              <a key={t} href={routeHref(TABS[t].to)} className="chip no-underline">
-                <Icon name={TABS[t].icon} size={16} />
+              <a key={t} href={routeHref(TABS[t].to)} className="chip meer-link">
+                <Icon name={TABS[t].icon} size={18} className="text-accent" />
                 {TABS[t].label}
               </a>
             ))}
@@ -60,7 +60,7 @@ export function Meer({ section, query }: { section: string | null; query: URLSea
       <TabsSection />
       <NotifySection />
       <DataSection />
-      <footer className="flex flex-col items-center gap-1 py-6 text-center text-text3 text-xs">
+      <footer className="meer-footer">
         <span className="flex items-center gap-2 text-text2 text-sm font-semibold">
           <Icon name="planet" size={18} className="text-accent" />
           Orbit
@@ -72,4 +72,9 @@ export function Meer({ section, query }: { section: string | null; query: URLSea
       </footer>
     </Panel>
   );
+}
+
+/** Smooth scrolling to a section, unless the user asked for reduced motion. */
+function scrollBehavior(): ScrollBehavior {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
