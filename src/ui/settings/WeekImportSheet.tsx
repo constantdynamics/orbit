@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_MOMENT_COLOR } from "@/domain/agenda";
 import { DAY_NAMES, formatLong, todayKey } from "@/domain/dates";
 import type { Category, Collections, Settings, Weekday } from "@/domain/types";
@@ -8,7 +8,7 @@ import { useDb } from "@/store/hooks";
 import { store } from "@/store/instance";
 import { Button, Icon, Planet, Sheet } from "@/ui/kit";
 import { navigate } from "@/ui/shell/router";
-import { clearWeekLink, useWeekLink } from "@/ui/shell/weekLink";
+import { cleanWeekHash, clearWeekLink, useWeekLink } from "@/ui/shell/weekLink";
 
 const WEEKDAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -36,6 +36,10 @@ function apply(p: WeekImportPlan) {
  */
 export function WeekImportSheet() {
   const raw = useWeekLink();
+  // Next.js restores the original address once while hydrating: take the payload out again.
+  useEffect(() => {
+    if (raw !== null) cleanWeekHash();
+  }, [raw]);
   if (raw === null) return null;
   return <WeekImport key={raw} raw={raw} />;
 }

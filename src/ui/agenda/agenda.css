@@ -36,8 +36,8 @@
 /* Free day (DECISIONS 23): a quiet tag under the date. The header grows a line when a day in
    view is free. Narrow columns (phone, 7 days) show "vrij"; the full name is in the title
    and in the screen-reader text. */
-.wk-head[data-free] { height: 70px; }
-.wk-compact .wk-head[data-free] { height: 60px; }
+.wk-head[data-free] { height: 70px; align-items: start; padding-top: 4px; }
+.wk-compact .wk-head[data-free] { height: 60px; padding-top: 2px; }
 .wk-day { container-type: inline-size; }
 .wk-free { display: block; max-width: 100%; margin-top: 2px; padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 0.6875rem; font-weight: 500; line-height: 1.25; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wk-free-short, .wk-free-sr { display: none; }

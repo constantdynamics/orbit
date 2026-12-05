@@ -87,6 +87,7 @@ export function Vandaag({ companion }: { companion?: boolean }) {
       eyebrow={
         <>
           {date[0].toUpperCase() + date.slice(1)}
+          {freeDay ? " " : null}
           {freeDay ? <span className="today-free">{freeDayLabel(freeDay)}</span> : null}
         </>
       }

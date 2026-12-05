@@ -30,10 +30,20 @@ export function urlWithoutHash(loc: { pathname: string; search: string }): strin
   return `${loc.pathname}${loc.search}`;
 }
 
+/**
+ * Remove a week link from the address bar (keeps path and query). Next.js read the
+ * address before captureWeekLink ran and writes it back once while hydrating, so
+ * WeekImportSheet calls this again after mount (before the router resolves the route).
+ */
+export function cleanWeekHash(): void {
+  if (typeof window === "undefined" || parseWeekHash(window.location.hash) === null) return;
+  history.replaceState(history.state, "", urlWithoutHash(window.location));
+}
+
 function take(): void {
   const d = parseWeekHash(window.location.hash);
   if (d === null) return;
-  history.replaceState(history.state, "", urlWithoutHash(window.location));
+  cleanWeekHash();
   pending = d;
   listeners.forEach((l) => l());
 }
@@ -52,6 +62,7 @@ export function captureWeekLink(): void {
   }
 }
 
+/** The sheet is done (added, cancelled or closed). */
 export function clearWeekLink(): void {
   if (pending === null) return;
   pending = null;

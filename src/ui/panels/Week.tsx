@@ -150,7 +150,8 @@ export function Week({ compact }: { compact?: boolean }) {
         </div>
       ) : null}
 
-      {blocks.length === 0 && !compact ? (
+      {/* Not in a week with free days: there the fixed week is empty because it is skipped. */}
+      {blocks.length === 0 && !compact && Object.keys(free).length === 0 ? (
         <div className="card flex items-start gap-3.5">
           <span className="bubble w-12 h-12 text-accent" aria-hidden="true">
             <Icon name="calendar-plus" size={24} />
