@@ -1,0 +1,300 @@
+# Orbit v2 sync — server side (schema `orbit2`)
+
+Developer notes for `supabase/migrations/20261204000000_orbit2_e2e_sync.sql`, which implements PROTOCOL v2 §4
+(spaces, documents) and §6.3 (pairing relay). The server stores only hashes, opaque keys, plaintext `updated_at`
+timestamps and ciphertext. It never sees the master key `M` or document content.
+
+- Tables live in the private schema `orbit2`. It is not exposed through PostgREST, RLS is on with no policies, and
+  `anon`/`authenticated` have no schema or table privileges.
+- Clients call 13 functions in `public` through PostgREST RPC (`POST /rest/v1/rpc/<fn>`) with the anon key. Each one
+  is `security definer`, `language plpgsql`, `set search_path = ''`, `set statement_timeout = '15s'`, returns
+  `json`, is revoked from `public` and granted `execute` to `anon, authenticated`.
+- The migration starts by dropping the v1 draft (`orbit2_make_code`, `orbit2_redeem_code`, the old
+  push/pull/create/delete signatures with `p_secret`, `orbit2.check_key`, `orbit2.pair_codes`, the old-shape
+  `orbit2.docs`/`orbit2.spaces` and `orbit2.rev_seq`). Running it again is safe and keeps data.
+- **Do not apply it to the remote project from an agent.** The orchestrator applies it after review.
+
+## Error contract
+
+Clients map the SQLSTATE in the PostgREST error body (`{code, message, details, hint}`) and never show `message`.
+
+| SQLSTATE   | Meaning                                                        | HTTP via PostgREST |
+|------------|----------------------------------------------------------------|--------------------|
+| `28000`    | unknown space, wrong auth, or malformed/missing `p_auth`/`p_space` | 403            |
+| `OR429`    | global rate limit, too many active pairings, no free lookup     | 400                |
+| `OR413`    | push call too large (> 500 items or > 1 MiB `p_docs`)           | 400                |
+| `22023`    | malformed parameter (see each function)                         | 400                |
+| `PGRST202` | function or argument names unknown (old client, migration missing) | 404             |
+| `22P02`    | `p_space` is not a uuid at all (PostgREST casts before the call) | 400               |
+| anything else | server error                                                 | 4xx/5xx            |
+
+Status mapping per Supabase "Error Codes" (`28*` → 403, unlisted codes → 400). Custom codes are only ever raised
+with `raise sqlstate '…'`; messages are short English diagnostics (`orbit2: …`) and are not part of the contract.
+
+## Encodings checked by the server
+
+| value        | regex / rule                                                  |
+|--------------|---------------------------------------------------------------|
+| `p_auth`     | `^[A-Za-z0-9_-]{43}$` (base64url of 32 bytes); stored as `sha256(convert_to(p_auth,'UTF8'))` |
+| `k`          | `^[A-Za-z0-9_-]{32}$`                                         |
+| `updated_at` | `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$` and a real UTC date-time (`2026-02-30…`, hour 24 and second 60 are rejected) |
+| `blob`       | `^1\.[A-Za-z0-9_-]+$`, `length ≤ 65536`                        |
+| lookup       | `^[A-HJ-NP-Z2-9]{3}$` (alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) |
+| nonce        | `^[A-Za-z0-9_-]{22}$` (16 bytes)                              |
+| msg_a, msg_b | `^[A-Za-z0-9_-]{43}$` (32 bytes)                              |
+| tag_b        | `^[A-Za-z0-9_-]{86}$` (64 bytes)                              |
+| box          | `^1\.[A-Za-z0-9_-]+$`, `length ≤ 512`                          |
+
+Timestamps are compared with `COLLATE "C"` (byte order), so the database collation never matters.
+
+## Functions (signatures and return shapes as implemented)
+
+### Spaces and documents
+
+`orbit2_create_space(p_auth text) → {"space": "<uuid>"}`
+- `p_auth` malformed ⇒ `22023`; same `p_auth` already registered ⇒ `22023`. Rate limit 30/hour (all callers) ⇒
+  `OR429`. The uuid is canonical lowercase.
+- Lazy cleanup, at most 100 spaces per call: spaces with `doc_count = 0` created more than 1 day ago, and spaces with
+  `last_seen_at` older than 400 days. Rows locked by a running call are skipped.
+
+`orbit2_check(p_space uuid, p_auth text) → {"docs": int, "bytes": int, "rev": int}`
+- Validates credentials (`28000`) and returns the space counters. Does not touch `last_seen_at`.
+
+`orbit2_push(p_space uuid, p_auth text, p_docs jsonb) → {"results": ["ok"|"stale"|"invalid"|"clock"|"quota", …], "rev": int}`
+- Order of checks: auth (`28000`); `p_docs` not a JSON array ⇒ `22023`; more than 500 items or
+  `octet_length(p_docs::text) > 1 MiB` ⇒ `OR413` (jsonb text adds a space after `:` and `,`, so it is slightly
+  longer than compact JSON; the client batches at ≤ 512 KB).
+- Then `update orbit2.spaces … where id = p_space` takes the space row lock until commit. Within a space, commit order
+  equals rev order, so a pull cursor never skips a late-committing lower rev.
+- Per item, in input order, `results[i]` is exactly one of:
+  - `invalid`: not an object, or `k`/`updated_at`/`blob` missing, not a string, or failing the rules above;
+  - `clock`: `updated_at > now() + 5 minutes`;
+  - `ok`: inserted, updated, or the stored copy has the same `updated_at` (no-op; the stored blob stays);
+  - `stale`: the stored copy has a strictly newer `updated_at` (`COLLATE "C"`);
+  - `quota`: an insert would exceed 200 000 docs or 100 MiB for the space, or 400 MiB in total; or an update would
+    grow the stored bytes past one of the byte caps. Updates that do not grow are always allowed.
+- Applied items (inserted or updated rows) get revs `base+1, base+2, …` in input order. No-ops and rejected items
+  take no rev, so revs have no gaps. The returned `rev` is the space's rev after the call, which is the highest rev
+  in the space. Duplicate keys inside one batch are processed sequentially.
+- Maintains `spaces.doc_count`, `spaces.bytes` (sum of `length(blob)`) and `totals.bytes`. Always updates
+  `last_seen_at`.
+
+`orbit2_pull(p_space uuid, p_auth text, p_since bigint, p_limit int default 500) → {"docs": [{"k", "updated_at", "blob", "rev"}], "rev": int, "more": bool}`
+- `p_since` null or negative ⇒ `22023`. `p_limit` null ⇒ 500, clamped to 1..500.
+- Rows with `rev > p_since` in rev order. A page stops after about 1 MiB of blob text: it includes rows while the
+  running sum is at most 1 MiB, and always at least one row. `rev` is the last returned rev, or `p_since` when the
+  page is empty. `more` is true when rows with a higher rev exist.
+- Updates `last_seen_at` when it is older than 1 hour. It is only used by the 400-day cleanup, and this saves a
+  write per 45-second poll.
+
+`orbit2_delete_space(p_space uuid, p_auth text) → {"ok": true}`
+- Cascades to docs and pairings and subtracts the space's bytes from `totals`. A second call gives `28000`.
+
+### Pairing relay (PROTOCOL §6.3)
+
+States: `open → joined → delivered → fetched`; side exits `rejected`, `superseded`, `closed`. A row is expired when
+`expires_at <= now()` and is then reported as `{"state":"gone"}`. `expires_in` (whole seconds, rounded up, ≥ 0,
+server clock) is included whenever a live row is reported. Lifetime is 10 minutes from open. `join` and `deliver`
+set `expires_at = least(greatest(expires_at, now() + 3 min), created_at + 15 min)`.
+
+A (authenticated, every statement also filters `space_id = p_space`):
+
+`orbit2_pair_open(p_space uuid, p_auth text, p_nonce text, p_msg_a text) → {"lookup": "ABC", "expires_in": 600}`
+- Order: auth; params (`22023`); rate limit 60/hour (`OR429`); purge rows with `expires_at < now() - 5 min`; mark
+  this space's active rows (open/joined/delivered, unexpired) `superseded`. If 100 or more active rows exist
+  globally ⇒ `OR429`. Then it allocates a random free lookup (≤ 50 tries, else `OR429`) and inserts state `open`.
+  "Free" means that no row with that lookup exists, including terminal rows that are not yet purged.
+
+`orbit2_pair_poll(p_space uuid, p_auth text, p_lookup text) → {"state", "expires_in"}`, plus `"msg_b"` and `"tag_b"`
+only in state `joined`. Unknown, expired or another space's lookup ⇒ `{"state":"gone"}`.
+
+`orbit2_pair_deliver(p_space uuid, p_auth text, p_lookup text, p_msg_b text, p_box text) → {"state":"delivered"|"fetched", "expires_in"} | {"state":"gone"}`
+- From `joined` with matching `msg_b`, it stores the box and sets the state to `delivered`. A retry with the same
+  `msg_b` and box returns the current `delivered`/`fetched`. Any other case ⇒ `gone`.
+
+`orbit2_pair_reject(p_space uuid, p_auth text, p_lookup text, p_msg_b text) → {"state":"rejected", "expires_in"} | {"state":"gone"}`
+- From `joined` with matching `msg_b`, it sets the state to `rejected`. It is idempotent. Any other case ⇒ `gone`.
+
+`orbit2_pair_close(p_space uuid, p_auth text, p_lookup text) → {"state", "expires_in"} | {"state":"gone"}`
+- An active row (open/joined/delivered) of this space becomes `closed`. Any other live row of this space keeps and
+  reports its state (`closed`, `fetched`, `rejected`, `superseded`). Closing after `fetched` therefore never breaks
+  B's repeatable fetch. Expired, unknown or another space's row ⇒ `gone`.
+
+B (anonymous):
+
+`orbit2_pair_peek(p_lookup text) → {"state":"open", "nonce", "msg_a", "expires_in"} | {"state":"gone"}`
+- Rate-limited and purges expired rows. Only rows in state `open` that have not expired are shown. Peek consumes
+  nothing.
+
+`orbit2_pair_join(p_lookup text, p_nonce text, p_msg_b text, p_tag_b text) → {"state", "expires_in"} | {"state":"gone"}`
+- Rate-limited, in the same bucket as peek. An atomic update on `lookup + nonce + state = 'open' + not expired` sets
+  the state to `joined` (with the extension).
+- If no row was updated but the same lookup + nonce already holds the same `msg_b` and `tag_b` in state
+  `joined | delivered | fetched | rejected`, that state is returned (idempotent retry). Anything else ⇒ `gone`.
+  B never sees `superseded`/`closed`; those are `gone` to B.
+
+`orbit2_pair_fetch(p_lookup text, p_msg_b text) → {"state":"fetched", "box", "expires_in"} | {"state":"joined"|"rejected", "expires_in"} | {"state":"gone"}`
+- A row with that lookup and `msg_b` in state `delivered`/`fetched` becomes `fetched` and returns the box. This can
+  be repeated until expiry. The call never deletes, is not rate-limited and does not extend the expiry.
+
+Malformed relay parameters (see the encoding table) ⇒ `22023`. They are checked before the rate-limit counter, so
+they do not use up the budget.
+
+## Limits
+
+Defaults live in `orbit2.limits` (name → value) so an operator or the SQL tests can change them without
+redeploying. Rate limits are global fixed windows in `orbit2.counters` (`date_bin` from 2000-01-01 UTC). A rejected
+call rolls back its own increment, so a counter stops at its cap. Per-IP limiting is OUT (PROTOCOL §4).
+
+| name                     | default      | meaning |
+|--------------------------|--------------|---------|
+| `create_space_per_hour`  | 30           | `orbit2_create_space`, all callers |
+| `pair_open_per_hour`     | 60           | `orbit2_pair_open`, all callers |
+| `pair_lookup_per_10min`  | 300          | `orbit2_pair_peek` + `orbit2_pair_join` together |
+| `active_pairings`        | 100          | rows in open/joined/delivered that have not expired, all spaces |
+| `space_max_docs`         | 200 000      | documents per space |
+| `space_max_bytes`        | 104 857 600  | blob characters per space (100 MiB) |
+| `total_max_bytes`        | 419 430 400  | blob characters over all spaces (400 MiB) |
+| `push_max_items`         | 500          | items per push |
+| `push_max_bytes`         | 1 048 576    | `octet_length(p_docs::text)` per push |
+| `pull_max_rows`          | 500          | upper clamp of `p_limit` |
+| `pull_max_bytes`         | 1 048 576    | blob characters per pull page (at least one row) |
+| `cleanup_max_rows`       | 100          | spaces removed per `create_space` call |
+
+Fixed in code: clock skew 5 minutes, blob ≤ 65 536 chars, box ≤ 512 chars, pairing lifetime 10 minutes plus the
+3-minute extension capped at 15 minutes, purge 5 minutes after expiry, 50 lookup tries.
+
+Concurrency notes:
+- Pushes to the same space serialise on the space row.
+- All pushes that change bytes also update the single `orbit2.totals` row as their last statement, so that lock is
+  held only until commit.
+- The global cap check reads `totals` at the start of a push without locking it. Concurrent pushes from different
+  spaces can therefore overshoot the global cap by at most their own batches. The per-space caps are exact.
+- The active-pairing cap check runs after the `pair_open` rate-limit upsert, which serialises concurrent opens
+  within a window.
+
+## Platform facts (checked against Supabase docs and the project, read-only)
+
+- **Function-level `statement_timeout`**: Supabase docs, "Timeouts"
+  (https://supabase.com/docs/guides/database/postgres/timeouts), section "Function level", says it "works with the
+  Database REST API". Default role timeouts are `anon` 3 s and `authenticated` 8 s. A read-only `pg_roles` query on
+  project wmdopfocqufsquzvemka confirms `anon statement_timeout=3s`, `authenticated 8s`, `authenticator 8s` plus
+  `lock_timeout=8s` and `session_preload_libraries=supautils, safeupdate`. (safeupdate rejects UPDATE/DELETE without
+  WHERE; every statement here has one.)
+  - Plain Postgres does NOT extend a running statement's timer from a function's `SET` clause. A local probe
+    (`set statement_timeout='1s'` then calling a function with `set statement_timeout='15s'` that sleeps 2 s) is
+    cancelled after 1 s.
+  - It works through PostgREST because PostgREST reads the function's settings and applies them with `set_config`
+    before the call. The shim emulates that.
+  - Only the orchestrator's live test against the real project can confirm it end to end. If it does not hold,
+    calls are capped at 3 s (anon), which is enough for ≤ 512 KB pushes in practice.
+- **Error mapping**: Supabase docs, "Error Codes"
+  (https://supabase.com/docs/guides/api/rest/postgrest-error-codes): `28*` → 403, `P0001` → 400, `42883` → 404,
+  `42501` → 401 (anon) / 403, unlisted codes such as `OR429`, `OR413` and `22023` → 400. The body is
+  `{code, message, details, hint}`. `PGRST202` → 404 for a stale or unknown function signature.
+- **Private schema + definer functions in `public`**: Supabase docs, "Securing your API"
+  (https://supabase.com/docs/guides/api/securing-your-api: grants decide reachability, functions need `EXECUTE`,
+  review `SECURITY DEFINER`). Also "Foreign Data Wrappers" → Security
+  (https://supabase.com/docs/guides/database/extensions/wrappers/overview): keep objects in a non-exposed schema and
+  expose them through a `security definer set search_path = ''` function in `public` with `EXECUTE` limited to the
+  intended roles. "Using Custom Schemas": a schema is only reachable over the API once it is added to "Exposed
+  schemas" and granted, and `orbit2` is neither.
+  - The project's default ACLs (read-only `pg_default_acl` query) auto-grant `EXECUTE` on new `public` functions to
+    `anon`/`authenticated`/`service_role` and table privileges in `public`. Nothing is auto-granted in `orbit2`. The
+    migration revokes `orbit2` from `public, anon, authenticated` anyway. The SQL tests recreate these Supabase
+    default privileges locally.
+- **gen_random_uuid / sha256**: on the project (Postgres 17.6) `gen_random_uuid()` and `sha256(bytea)` exist in
+  `pg_catalog` (read-only `pg_proc` query), so they resolve with `search_path = ''`. `date_bin` (PG ≥ 14) and
+  `make_timestamptz` are core too. No extension is needed.
+
+## Running the SQL tests (local Postgres only)
+
+```sh
+supabase/tests/run-orbit2-tests.sh            # database orbit_sql_test (dropped and recreated)
+# env: ORBIT_TEST_DB, PGHOST (/home/postgres/pgtest), PGPORT (54329), PGUSER (postgres, superuser)
+```
+
+The runner:
+1. Creates the database with an ICU `en-US` default collation, so the `COLLATE "C"` tests are meaningful.
+2. Adds Supabase-like default privileges.
+3. Applies the old draft (`supabase/tests/fixtures/old_20261203000000_orbit2_sync.sql`), then the new migration
+   twice.
+4. Installs `dblink` and runs `supabase/tests/orbit2_e2e_test.sql`. Every check is an `ASSERT`, and psql stops at the
+   first failure with a non-zero exit. A run ends with `ALL ORBIT2 SQL TESTS PASSED` (about 1 s).
+
+Sections:
+- 0: migration shape.
+- 1: privileges.
+- 2: create/check/delete.
+- 3: `28000` on every authenticated function.
+- 4: per-item push validation, `OR413`, `22023`.
+- 5: last-writer-wins incl. ties and the `.000Z`/`.000z` trap.
+- 6: quotas, using caps lowered in `orbit2.limits`.
+- 7: pull paging, byte cap and `more`.
+- 8: concurrency.
+- 9: rate limits, active-pairing cap and lookup exhaustion.
+- 10–11: the relay state machine, including cross-space attempts, wrong nonce/msg_b/box, idempotent retries,
+  supersede, close, reject, expiry by shifting `expires_at`, extension and purge.
+- 12: `set role anon` (functions yes, tables no).
+- 13: lazy cleanup.
+
+**Concurrency proof (section 8)** uses two real extra sessions through `dblink`:
+1. Session A runs `begin; select orbit2_push(S, …2 docs…)` and leaves its transaction open.
+2. Session B runs `dblink_send_query(orbit2_push(S, …2 docs…))`. The test polls `pg_stat_activity` until B's backend
+   shows `wait_event_type = 'Lock'`.
+3. A pull from the main session meanwhile returns `{"docs":[],"rev":0}`.
+4. After A commits, B returns `rev 4`, and the pull shows A's docs at revs 1–2 and B's at 3–4.
+5. A push from B to another space runs while A is still open.
+
+A mutation check showed the test catches a missing row lock. When push reads the space row without the up-front
+`update`, B no longer waits and the section fails.
+
+## RPC shim for local integration tests (dev only)
+
+`scripts/dev/rpc-shim.mjs` is a tiny PostgREST-compatible server. It is never shipped, and it must never point at
+the remote project.
+
+```sh
+export PATH=/opt/node24/bin:$PATH
+supabase/tests/run-orbit2-tests.sh                                  # or apply the migration to your own local DB
+node scripts/dev/rpc-shim.mjs --db orbit_sql_test --port 54400 &    # options: --host 127.0.0.1 --role anon
+scripts/dev/rpc-shim-smoke.sh http://127.0.0.1:54400                # curl smoke test
+# client config: URL http://127.0.0.1:54400, any anon key (apikey/Authorization are ignored)
+```
+
+- `POST /rest/v1/rpc/<fn>` with a JSON object of named args calls `public.<fn>(p_x => …)` as role `anon`.
+  - The call runs in its own transaction, which is rolled back on error.
+  - Success ⇒ 200 with the function's JSON (re-serialised compactly).
+  - Error ⇒ `{code, message, details, hint}` with PostgREST's status table (`28000` → 403, `42501` → 401,
+    `57014` → 500, other codes → 400).
+  - Unknown function or argument names ⇒ 404 `PGRST202`. A body that is not a JSON object ⇒ 400 `PGRST102`.
+- `OPTIONS` ⇒ 204 with permissive CORS headers, and every response has `Access-Control-Allow-Origin: *`.
+- Safe quoting: the body is written to a private temp file and loaded into a psql variable (``\set body `cat :'bodyfile'` ``).
+  psql quotes it (`:'body'`), and SQL unpacks it with `EXECUTE … USING $1` (`$1 ->> 'p_x'`). The function name must
+  match an identifier regex and is quoted with `%I`. No value is concatenated into SQL. A test value of
+  `x'); drop table orbit2.docs; --$$ :'body' \`id\`` returned `28000` and the table survived.
+- A function's own `statement_timeout` is applied before the call, as PostgREST does. Other functions get the anon
+  role's 3 s (`--default-timeout`).
+- One `psql` per request: about 50–90 ms per call, fine for tests. It logs one line per request (method, path,
+  status, ms) and never logs bodies.
+
+Smoke test run (2026-12-05, against `orbit_shim_test`). All checks passed:
+- create_space 200
+- check 200
+- push `["ok","invalid"]`
+- pull and pull with default limit
+- wrong auth 403 `28000`
+- `p_docs` object 400 `22023`
+- peek `ABI` 400 `22023`
+- peek `ZZZ` `{"state":"gone"}`
+- old `orbit2_make_code` and old `p_secret` names 404 `PGRST202`
+- bad uuid 400 `22P02`
+- bad JSON 400 `PGRST102`
+- delete 200
+- CORS preflight 204 with `access-control-allow-origin: *`
+
+Also checked by hand:
+- 15 × 64 KiB push (984 521-byte body) ⇒ 200, 15 × `ok`.
+- 17 × 64 KiB ⇒ 400 `OR413`.
+- A function with `statement_timeout=15s` sleeping 4 s ⇒ 200; one with 1 s sleeping 2 s ⇒ 500 `57014`.
+- A function without a grant ⇒ 401 `42501`.
