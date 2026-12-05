@@ -77,6 +77,7 @@ const S = {
   clockOk: { id: "it-task-klok-0002", title: "ITklokBijnaGoedQ2w" },
   xTask: { id: "it-task-xray-0001", title: "ITtaakVanXrayN4b" },
   dTask: { id: "it-task-delta-0001", title: "ITtaakVanDeltaK6c" },
+  fTask: { id: "it-task-foxtrot-0001", title: "ITtaakVanFoxtrotM9e" },
   late: { id: "it-task-alfa-0009", title: "ITnaRotatieTaakY5v" },
   year0: { id: "it-task-alfa-0010", title: "ITjaarNulTaakB6x" },
   vol: { prefix: "it-task-vol-", title: "ITvolumeTaakQ4z", edit: "ITvolumeBewerktH8d", quota: "ITquotaTaakT3g" },
@@ -88,9 +89,11 @@ const vid = (i: number) => `${S.vol.prefix}${String(i).padStart(4, "0")}`;
 
 // ---- devices --------------------------------------------------------------------------------------------
 
-type Rpc = { fn: string; args: Record<string, unknown>; status: number; body: unknown };
+type Rpc = { fn: string; args: Record<string, unknown>; status: number; body: unknown; lost?: boolean };
+/** Function name → predicate on the response body: the first match is handled by the server, then "lost". */
+type Lose = Map<string, (body: unknown) => boolean>;
 
-function logged(log: Rpc[]): FetchLike {
+function logged(log: Rpc[], lose: Lose): FetchLike {
   return async (input, init) => {
     const res = await fetch(input, init);
     const text = await res.clone().text();
@@ -100,7 +103,14 @@ function logged(log: Rpc[]): FetchLike {
     } catch {
       body = text;
     }
-    log.push({ fn: input.slice(input.lastIndexOf("/") + 1), args: JSON.parse(String(init.body)), status: res.status, body });
+    const fn = input.slice(input.lastIndexOf("/") + 1);
+    const rule = lose.get(fn);
+    const lost = !!rule && rule(body);
+    log.push({ fn, args: JSON.parse(String(init.body)), status: res.status, body, lost });
+    if (lost) {
+      lose.delete(fn);
+      throw new TypeError("fetch failed"); // the server did the work, the response never arrived
+    }
     return res;
   };
 }
@@ -120,7 +130,8 @@ function device(name: string, fill?: (db: Collections) => void) {
   store.onCommit((keys) => keys.forEach((k) => outbox.add(k)));
   const storage = new MemoryStorage();
   const log: Rpc[] = [];
-  const client = createRpcClient({ url: URL, anonKey: "it-anon-key", fetch: logged(log) });
+  const lose: Lose = new Map();
+  const client = createRpcClient({ url: URL, anonKey: "it-anon-key", fetch: logged(log, lose) });
   const transport = createTransport(client);
   const engine = createSync({ store, outbox, persistOutbox: () => storage.setItem(KEYS.outbox, JSON.stringify([...outbox])), storage, transport });
   engine.start();
@@ -140,6 +151,7 @@ function device(name: string, fill?: (db: Collections) => void) {
     relay,
     transport,
     log,
+    lose,
     seen,
     sync: () => store.getState().sync,
     db: () => store.getState().db,
@@ -568,6 +580,32 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
       expect(D.db().meta.settings.wake).toBe(S.settings.dWake);
       expect(X.db().meta.settings.wake).toBe(S.settings.dWake);
       expect(X.db().meta.settings.updatedAt).toBe(D.db().meta.settings.updatedAt);
+    }, LONG);
+
+    it("lost responses of join, deliver and fetch: retried, and the real relay answers them idempotently", async () => {
+      const F = device("F", (db) => {
+        db.tasks[S.fTask.id] = task(S.fTask.id, S.fTask.title) as never;
+      });
+      F.lose.set("orbit2_pair_join", () => true);
+      F.lose.set("orbit2_pair_fetch", (b) => (b as { state?: string }).state === "fetched");
+      X.lose.set("orbit2_pair_deliver", () => true);
+      const { code } = await pairVia(X, F);
+      const joins = F.log.filter((c) => c.fn === "orbit2_pair_join");
+      expect(joins.map((c) => !!c.lost)).toEqual([true, false]);
+      expect((joins[0].body as { state: string }).state).toBe("joined");
+      // Same msg_b + tag_b: the retry gets the row's current state (A may have delivered meanwhile), never "gone".
+      expect(["joined", "delivered", "fetched"]).toContain((joins[1].body as { state: string }).state);
+      const delivers = X.log.filter((c) => c.fn === "orbit2_pair_deliver" && c.args.p_lookup === code.slice(0, 3));
+      expect(delivers).toHaveLength(2);
+      expect(delivers[0]).toMatchObject({ lost: true, body: { state: "delivered" } });
+      expect(["delivered", "fetched"]).toContain((delivers[1].body as { state: string }).state);
+      const boxes = F.log.filter((c) => c.fn === "orbit2_pair_fetch" && (c.body as { state: string }).state === "fetched");
+      expect(boxes.map((c) => !!c.lost)).toEqual([true, false]); // the box can be fetched again
+      expect((boxes[0].body as { box: string }).box).toBe((boxes[1].body as { box: string }).box);
+      expect(pairingState(code.slice(0, 3))).toBe("fetched");
+      await X.engine.flush();
+      expect(F.task(S.xTask.id)?.title).toBe(S.xTask.title);
+      expect(X.task(S.fTask.id)?.title).toBe(S.fTask.title);
     }, LONG);
 
     it("lookup typo: gone without a join (no guess used); closing the code marks the row closed", async () => {
