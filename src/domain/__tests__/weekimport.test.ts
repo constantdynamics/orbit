@@ -246,6 +246,15 @@ describe("planWeekImport", () => {
     expect(again.categories.map((c) => c.id)).toContain("wk-cat-pauze"); // the deleted imported category comes back too
   });
 
+  it("valid from today: a link opened after its from date starts today (as the preview says)", () => {
+    const p = sample();
+    const late = planWeekImport(db(), { ...p, from: "2026-12-01" }, NOW, defaultSettings, { today: "2026-12-07" });
+    expect(late.moments.every((m) => m.from === "2026-12-07")).toBe(true);
+    const ahead = planWeekImport(db(), { ...p, from: "2027-01-04" }, NOW, defaultSettings, { today: "2026-12-07" });
+    expect(ahead.moments.every((m) => m.from === "2027-01-04")).toBe(true);
+    expect(planWeekImport(db(), { ...p, from: "2026-12-01" }, NOW, defaultSettings).moments[0].from).toBe("2026-12-01");
+  });
+
   it("summary per day, sorted by start", () => {
     const plan = planWeekImport(db(), sample(), NOW, defaultSettings);
     expect(plan.summary.perDay[0]).toEqual(["09:00–17:00 Werk", "12:30–13:00 Lunch"]);

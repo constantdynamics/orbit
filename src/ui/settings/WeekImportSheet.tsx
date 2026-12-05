@@ -15,7 +15,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const blocks = (n: number) => (n === 1 ? "1 blok" : `${n} blokken`);
 
 function plan(db: Collections, payload: WeekPayload, nowIso: string, revive: boolean): WeekImportPlan {
-  return planWeekImport(db, payload, nowIso, db.meta.settings as Pick<Settings, "freeDays">, { revive });
+  return planWeekImport(db, payload, nowIso, db.meta.settings as Pick<Settings, "freeDays">, { revive, today: todayKey() });
 }
 
 /** Apply a plan in one store transaction (one undo), like importBackup. */

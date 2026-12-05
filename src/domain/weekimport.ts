@@ -209,14 +209,17 @@ const stamp = (id: ID, nowIso: ISODateTime): DocMeta => ({ id, createdAt: nowIso
  * al"); deleted ones too ("eerder verwijderd"), unless `revive`: the user asked
  * to add them again (same id, a newer stamp, so every device converges).
  * Categories are only created/updated when a new moment uses them.
+ * `today` (local DateKey): the week is valid from today (DECISIONS 22), so a
+ * link opened after its `from` date starts today, as the preview says.
  */
 export function planWeekImport(
   db: Pick<Collections, "categories" | "moments">,
   payload: WeekPayload,
   nowIso: ISODateTime,
   current?: Pick<Settings, "freeDays">,
-  opts: { revive?: boolean } = {},
+  opts: { revive?: boolean; today?: DateKey } = {},
 ): WeekImportPlan {
+  const from = opts.today && opts.today > payload.from ? opts.today : payload.from;
   // Payload category id → target doc id. An existing live category keeps its id
   // (so a payload can reuse the seeded CATEGORY_IDS); otherwise "wk-cat-<id>".
   const catTarget = new Map<string, ID>();
@@ -267,7 +270,7 @@ export function planWeekImport(
       prep: [],
       remindAtStart: false,
       weekdays: [...b.d],
-      from: payload.from,
+      from,
       until: null,
     });
   }
