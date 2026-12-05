@@ -25,7 +25,10 @@
 
     <!-- Snel toevoegen -->
     <string name="quick_add_title">Snel toevoegen</string>
-    <string name="quick_add_hint">Bijv. tandarts bellen morgen 9:00</string>
+    <string name="quick_add_hint">Typ of spreek in…</string>
+    <string name="quick_add_label">Wat moet er gebeuren?</string>
+    <string name="quick_add_listening">Luistert…</string>
+    <string name="quick_add_voice_hint">Tik en praat — Orbit zet het om naar een taak</string>
     <string name="quick_add_submit">Toevoegen</string>
     <string name="quick_add_cancel">Annuleren</string>
     <string name="quick_add_mic">Inspreken</string>

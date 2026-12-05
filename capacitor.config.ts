@@ -8,9 +8,12 @@ const config: CapacitorConfig = {
   appId: "io.github.constantdynamics.orbit",
   appName: "Orbit",
   webDir: "out",
-  backgroundColor: "#0B1020",
+  // Planetarium ground (Ruimte `bg`), shown before the web app paints.
+  backgroundColor: "#0E0B24",
   android: {
-    backgroundColor: "#0B1020",
+    backgroundColor: "#0E0B24",
+    // The sync crypto needs BigInt (Chrome 67+); older WebViews get Capacitor's upgrade notice (PROTOCOL §6.8).
+    minWebViewVersion: 67,
   },
   plugins: {
     // Capacitor 9 core plugin: edge-to-edge with --safe-area-inset-* CSS vars,
