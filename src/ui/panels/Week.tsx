@@ -7,7 +7,7 @@ import { occurrencesRange } from "@/store/selectors";
 import { MomentEditor, type MomentDraftSeed } from "@/ui/agenda/MomentEditor";
 import { OccurrenceSheet } from "@/ui/agenda/OccurrenceSheet";
 import { weekBlocks, WeekGrid } from "@/ui/agenda/WeekGrid";
-import { Button, Icon, IconButton, Segmented, Tag } from "@/ui/kit";
+import { Button, Icon, IconButton, Planet, Segmented, Tag } from "@/ui/kit";
 import { Panel } from "@/ui/shell/Panel";
 
 const SPAN_KEY = "orbit:v2:week-span";
@@ -61,35 +61,41 @@ export function Week({ compact }: { compact?: boolean }) {
   const sub = `${formatDayMonth(weekStart, today)} – ${formatDayMonth(addDays(weekStart, 6), today)}`;
 
   const nav = (
-    <>
-      <IconButton icon="caret-left" label="Vorige week" onClick={() => setWeekStart((w) => addDays(w, -7))} />
+    <div className="flex items-center gap-1.5">
+      <IconButton icon="caret-left" label="Vorige week" tonal onClick={() => setWeekStart((w) => addDays(w, -7))} />
       {!isThisWeek ? (
-        <Button size="sm" variant="secondary" onClick={() => setWeekStart(startOfWeek(today))}>
+        <Button size="sm" variant="secondary" className="px-3.5" onClick={() => setWeekStart(startOfWeek(today))}>
           Vandaag
         </Button>
       ) : null}
-      <IconButton icon="caret-right" label="Volgende week" onClick={() => setWeekStart((w) => addDays(w, 7))} />
-    </>
+      <IconButton icon="caret-right" label="Volgende week" tonal onClick={() => setWeekStart((w) => addDays(w, 7))} />
+    </div>
+  );
+
+  const grid = (
+    <WeekGrid
+      days={days}
+      today={today}
+      blocks={blocks}
+      nowMs={nowMs}
+      hourPx={compact ? 34 : 30}
+      compact={compact}
+      onOpen={setOpenOcc}
+      onEmpty={
+        compact
+          ? undefined
+          : (date, minute) => {
+              const wd = days.indexOf(date) as Weekday;
+              setEditor({ seed: { kind: "routine", weekdays: [((wd % 7) as Weekday)], date, start: fromMin(minute), end: fromMin(Math.min(1439, minute + 60)) } });
+            }
+      }
+    />
   );
 
   return (
-    <Panel
-      companion={compact}
-      title={title}
-      sub={sub}
-      actions={
-        compact ? undefined : (
-          <>
-            {nav}
-            <Button size="sm" variant="primary" icon="plus" onClick={() => setEditor({})}>
-              Blok
-            </Button>
-          </>
-        )
-      }
-    >
+    <Panel companion={compact} title={title} sub={sub} stackGap="1rem" actions={compact ? undefined : nav}>
       {!compact ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="week-tools">
           <Segmented
             label="Weergave"
             value={span}
@@ -106,13 +112,25 @@ export function Week({ compact }: { compact?: boolean }) {
               { value: "7", label: "Hele week" },
             ]}
           />
+          <Button variant="primary" icon="plus" className="week-blok" onClick={() => setEditor({})}>
+            Blok
+          </Button>
+        </div>
+      ) : null}
+
+      {!compact && (summary.chips.length || summary.once) ? (
+        <div className="week-summary">
           {summary.chips.map((c) => (
             <Tag key={c.name}>
-              <span className="w-2 h-2 rounded-full" style={{ background: c.color }} aria-hidden="true" />
-              {c.label}
+              <Planet color={c.color} size={12} />
+              <span className="tnum">{c.label}</span>
             </Tag>
           ))}
-          {summary.once ? <Tag icon="calendar-dots">{summary.once === 1 ? "1 afspraak" : `${summary.once} afspraken`}</Tag> : null}
+          {summary.once ? (
+            <Tag icon="calendar-dots">
+              <span className="tnum">{summary.once === 1 ? "1 afspraak" : `${summary.once} afspraken`}</span>
+            </Tag>
+          ) : null}
         </div>
       ) : null}
 
@@ -120,7 +138,7 @@ export function Week({ compact }: { compact?: boolean }) {
         <div className="flex flex-wrap gap-2">
           {allDay.map((o) => (
             <button key={o.key} type="button" className="chip" onClick={() => setOpenOcc(o.key)}>
-              <Icon name={o.icon ?? "calendar-star"} size={16} style={{ color: o.color }} />
+              <Planet color={o.color} size={10} />
               {o.title}
               <span className="count">{formatDayMonth(o.date, today)}</span>
             </button>
@@ -129,11 +147,13 @@ export function Week({ compact }: { compact?: boolean }) {
       ) : null}
 
       {blocks.length === 0 && !compact ? (
-        <div className="card flex items-start gap-3">
-          <Icon name="calendar-plus" size={24} className="text-accent" />
-          <div className="flex-1">
-            <p className="m-0 font-semibold">Zet je vaste week neer</p>
-            <p className="m-0 mt-1 text-sm text-text2">Werk, sport, vaste afspraken: één keer invullen, daarna staat het er elke week. Losse afspraken kun je ook in Taken typen, bijv. ‘vrijdag 16:00-16:45 tandarts’.</p>
+        <div className="card flex items-start gap-3.5">
+          <span className="bubble w-12 h-12 text-accent" aria-hidden="true">
+            <Icon name="calendar-plus" size={24} />
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="m-0 text-lg font-semibold leading-tight">Zet je vaste week neer</p>
+            <p className="m-0 mt-1.5 font-body text-sm leading-normal text-text2">Werk, sport, vaste afspraken: één keer invullen, daarna staat het er elke week. Losse afspraken kun je ook in Taken typen, bijv. ‘vrijdag 16:00-16:45 tandarts’.</p>
             <Button size="sm" variant="primary" icon="plus" className="mt-3" onClick={() => setEditor({})}>
               Eerste blok
             </Button>
@@ -141,43 +161,27 @@ export function Week({ compact }: { compact?: boolean }) {
         </div>
       ) : null}
 
-      <WeekGrid
-        days={days}
-        today={today}
-        blocks={blocks}
-        nowMs={nowMs}
-        hourPx={compact ? 20 : 44}
-        compact={compact}
-        onOpen={setOpenOcc}
-        onEmpty={
-          compact
-            ? undefined
-            : (date, minute) => {
-                const wd = days.indexOf(date) as Weekday;
-                setEditor({ seed: { kind: "routine", weekdays: [((wd % 7) as Weekday)], date, start: fromMin(minute), end: fromMin(Math.min(1439, minute + 60)) } });
-              }
-        }
-      />
+      {compact ? grid : <div className="card week-card">{grid}</div>}
 
       {!compact ? (
-        <ul className="m-0 p-0 list-none flex flex-wrap gap-x-4 gap-y-1 text-xs text-text2" aria-label="Legenda">
-          <li className="inline-flex items-center gap-1.5">
-            <Icon name="arrows-clockwise" size={14} />
+        <ul className="week-legend" aria-label="Legenda">
+          <li>
+            <span className="wk-swatch" data-kind="vast" aria-hidden="true" />
             Vast — elke week
           </li>
-          <li className="inline-flex items-center gap-1.5">
-            <Icon name="calendar-dots" size={14} />
+          <li>
+            <span className="wk-swatch" data-kind="los" aria-hidden="true" />
             Los — op datum
           </li>
-          <li className="inline-flex items-center gap-1.5">
-            <Icon name="calendar-x" size={14} />
+          <li>
+            <span className="wk-swatch" data-kind="skip" aria-hidden="true" />
             Uitzondering
           </li>
-          <li className="inline-flex items-center gap-1.5 text-text3">Tik op een lege plek om iets toe te voegen</li>
+          <li className="week-hint">Tik op een lege plek om iets toe te voegen</li>
         </ul>
       ) : null}
 
-      {compact ? <div className="flex justify-end gap-1">{nav}</div> : null}
+      {compact ? <div className="flex justify-end">{nav}</div> : null}
 
       <OccurrenceSheet occKey={openOcc} onClose={() => setOpenOcc(null)} />
       <MomentEditor open={!!editor} momentId={null} seed={editor?.seed} onClose={() => setEditor(null)} />
