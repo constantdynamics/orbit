@@ -99,7 +99,7 @@ function TaskEditor({ task, onClose, creating }: { task: Task; onClose: () => vo
       </div>
 
       <section aria-label="Wanneer" className="flex flex-col gap-2">
-        <span className="label">Wanneer</span>
+        <span className="label pl-1.5">Wanneer</span>
         <div className="flex flex-wrap gap-2">
           <Chip active={task.due === today} onClick={() => set({ due: today })} icon="sun-horizon">
             Vandaag
@@ -168,7 +168,7 @@ function TaskEditor({ task, onClose, creating }: { task: Task; onClose: () => vo
       </div>
 
       <section aria-label="Duur" className="flex flex-col gap-2">
-        <span className="label">Hoe lang duurt het?</span>
+        <span className="label pl-1.5">Hoe lang duurt het?</span>
         <div className="flex flex-wrap gap-2">
           {ESTIMATES.map((m) => (
             <Chip key={m} active={task.estimateMin === m} onClick={() => set({ estimateMin: task.estimateMin === m ? null : m })}>
@@ -179,7 +179,7 @@ function TaskEditor({ task, onClose, creating }: { task: Task; onClose: () => vo
       </section>
 
       <section aria-label="Checklist" className="flex flex-col gap-1">
-        <span className="label">Checklist</span>
+        <span className="label pl-1.5">Checklist</span>
         {task.checklist.map((c) => (
           <div key={c.id} className="flex items-center gap-3 min-h-11">
             <Check checked={c.done} onToggle={() => actions.toggleChecklistItem(task.id, c.id)} label={c.title} />

@@ -186,7 +186,9 @@ button.row { width: 100%; text-align: left; background: transparent; border-left
 /* Phone: the document scrolls; room at the bottom for the floating nav (and the dock). */
 .panel { flex: 1; min-width: 0; width: 100%; max-width: 680px; margin: 0 auto; padding: calc(1.5rem + var(--safe-top)) 1rem calc(var(--nav-h) + 1.75rem + var(--safe-bottom)); }
 .app[data-dock="true"] .panel { padding-bottom: calc(var(--nav-h) + 6.5rem + var(--safe-bottom)); }
-.panel-head { display: flex; align-items: center; gap: 1rem; min-height: 48px; margin-bottom: var(--stack-gap); }
+/* No min-height: a title without a sub line must start at the same height as one with it
+   (Taken, Meer and the Taken companion sat ~8px lower). The actions set their own height. */
+.panel-head { display: flex; align-items: center; gap: 1rem; margin-bottom: var(--stack-gap); }
 .panel-title { margin: 0; font-family: var(--font-display); font-size: 1.875rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.1; }
 .panel-sub { margin: 0.25rem 0 0; color: var(--text2); font-size: 0.9375rem; font-weight: 400; line-height: 1.4; }
 /* The line above the title (Vandaag: the date). Keeps .panel-sub for the tests. */

@@ -3,6 +3,7 @@ import { useMemo, type CSSProperties } from "react";
 import { DEFAULT_MOMENT_COLOR, parseOccurrenceKey } from "@/domain/agenda";
 import { atMin, DAY_SHORT, toMin, weekdayOf } from "@/domain/dates";
 import type { Collections, DateKey, Occurrence } from "@/domain/types";
+import { useSettings } from "@/store/hooks";
 import { cx, Icon } from "@/ui/kit";
 
 export type GridBlock = {
@@ -121,6 +122,10 @@ export function WeekGrid({
   for (let h = from; h <= to; h += 60) if ((h / 60) % 2 === 1) marks.push(h);
   const nowMin = Math.floor((nowMs - atMin(today, 0)) / 60_000);
   const wide = days.length > 5;
+  // Title line box in px (.wk-title: 11.5px, or 10px with 7 columns / compact; line-height 1.15;
+  // rem, so it follows the text size). Used to show whole title lines only.
+  const textScale = useSettings().theme.textScale ?? 1;
+  const titleLinePx = (wide || compact ? 10 : 11.5) * 1.15 * textScale;
   const cols = { gridTemplateColumns: `var(--wk-gutter) repeat(${days.length}, minmax(0, 1fr))` } as CSSProperties;
 
   const byDay = useMemo(() => {
@@ -177,6 +182,9 @@ export function WeekGrid({
               const inset = b.onTop ? (compact ? 2 : 3) : 0;
               const showTitle = h >= (compact ? 16 : 18);
               const showTime = !compact && h >= 50;
+              // Whole lines only (no half-clipped second line like "Hard-/lo"): the room under the
+              // border, top padding, marker and gap (≈9.5px), minus the time line when it shows.
+              const titleLines = Math.max(1, Math.floor((h - 9.5 - (showTime ? 14 * textScale : 0)) / titleLinePx));
               return (
                 <button
                   key={b.key}
@@ -201,7 +209,7 @@ export function WeekGrid({
                 >
                   <span className="wk-marker" aria-hidden="true" />
                   {showTitle ? (
-                    <span className="wk-title" lang="nl">
+                    <span className="wk-title" lang="nl" style={{ maxHeight: `${titleLines * 1.15}em` }}>
                       {b.title}
                     </span>
                   ) : null}

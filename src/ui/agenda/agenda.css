@@ -61,6 +61,9 @@
 /* Words break only at hyphenation points (lang="nl"); a word wider than the column is clipped
    rather than split mid-word. */
 .wk-title { max-width: 100%; font-size: 0.71875rem; font-weight: 600; line-height: 1.15; hyphens: auto; overflow-wrap: normal; }
+/* Cut after the whole lines that fit the block (max-height in lines set inline by WeekGrid):
+   never a half-clipped line. No ellipsis: "Hard-" reads better than "Har…" in a 39px column. */
+.wk-title { overflow: hidden; flex: none; }
 .wk-compact .wk-block { padding: 3px; }
 .wk-7 .wk-title, .wk-compact .wk-title { font-size: 0.625rem; }
 .wk-block[data-kind="skip"] .wk-title { text-decoration: line-through; color: var(--text2); }

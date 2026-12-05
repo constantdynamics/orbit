@@ -95,7 +95,7 @@ export function TuningSheet({ w }: { w: WatNuState }) {
     <Sheet open={w.tuning} onClose={() => w.setTuning(false)} title="Andere tijd of energie?">
       <div className="flex flex-col gap-5">
         <div role="group" aria-labelledby="tune-time" className="flex flex-col gap-2">
-          <span id="tune-time" className="label">
+          <span id="tune-time" className="label pl-1.5">
             Hoeveel tijd heb je?
           </span>
           <div className="flex flex-wrap gap-2">
@@ -110,10 +110,10 @@ export function TuningSheet({ w }: { w: WatNuState }) {
           </div>
         </div>
         <div className="flex flex-col gap-2">
-          <span className="label">Hoeveel energie heb je?</span>
+          <span className="label pl-1.5">Hoeveel energie heb je?</span>
           <Segmented
             label="Energie"
-            className="w-full"
+            className="wn-energy"
             value={w.energy ?? "auto"}
             onChange={(v) => w.setEnergy(v === "auto" ? null : (v as Energy))}
             options={[

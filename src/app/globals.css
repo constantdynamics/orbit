@@ -151,6 +151,11 @@
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 /* Containers focused from script (dialogs, main via the skip link) are not controls. */
 [tabindex="-1"]:focus-visible { outline: none; }
+/* Text fields: a text field matches :focus-visible on every focus (also by tap), so the white
+   ring around their accent border looked rough. Inputs draw the ring ON their border instead:
+   a crisp 2px accent line (the SPEC's focused field), still clearly different from the 1px
+   45% border at rest. Unlayered like the rule above, so no utility can remove it. */
+.input:focus-visible { outline-color: var(--accent); outline-offset: -1px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
