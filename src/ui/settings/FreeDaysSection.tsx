@@ -51,9 +51,7 @@ export function FreeDaysSection() {
       </div>
 
       <div className="fd-block">
-        <span className="label pl-1.5" id="fd-school-label">
-          Schoolvakanties
-        </span>
+        <h3 className="label pl-1.5">Schoolvakanties</h3>
         <Segmented<School>
           label="Schoolvakanties"
           className="seg-fill"
