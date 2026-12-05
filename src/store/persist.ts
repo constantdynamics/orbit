@@ -3,12 +3,17 @@
 import { migrateV1, type MigrationReport } from "@/domain/migrate-v1";
 import { emptyCollections, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
 import type { Collections } from "@/domain/types";
-import type { OutboxKey } from "./store";
+import { nextStamp, type OutboxKey } from "./store";
 
 export const KEYS = {
   db: "orbit:v2:db",
   outbox: "orbit:v2:outbox",
+  /** Sync creds {v:2, space, master, cursor, pairedAt, reader} (src/sync/creds.ts). */
   sync: "orbit:v2:sync",
+  /** Local-only sync registries: skips, unsynced, tooLarge (src/sync/registries.ts). */
+  syncRegistry: "orbit:v2:sync-registry",
+  /** Device-local settings: onboarded, notify.enabled (src/store/device.ts). */
+  device: "orbit:v2:device",
   v1: "orbit:state:v1",
 } as const;
 
@@ -59,25 +64,42 @@ export function normalizeDb(raw: Partial<Collections> | null | undefined): Colle
   return db;
 }
 
-/** Drop long-dead tombstones and old per-day records (never ones still waiting to sync). */
-export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()): Collections {
-  const prune = <T extends { id: string; deletedAt: string | null; updatedAt: string }>(
+/**
+ * Drop long-dead tombstones (30 days) and old per-day records (60 days), §5.9.
+ * Unpaired: they are dropped right away (the outbox means nothing without a
+ * space, so it is cleaned too). Paired: they are first replaced by a
+ * content-free tombstone {id, createdAt, updatedAt: now, deletedAt, purged}
+ * that syncs, so the other devices drop them as well; a purged doc is dropped
+ * locally once it is no longer in the outbox. Mutates `outbox`.
+ */
+export function housekeep(db: Collections, outbox: Set<string>, now = Date.now(), paired = false): Collections {
+  const nowIso = new Date(now).toISOString();
+  const prune = <T extends { id: string; createdAt: string; deletedAt: string | null; updatedAt: string; purged?: boolean }>(
     coll: string,
     rec: Record<string, T>,
     extra?: (d: T) => boolean,
   ): Record<string, T> => {
-    let changed = false;
-    const out: Record<string, T> = {};
+    let out: Record<string, T> | null = null;
+    const edit = () => (out ??= { ...rec });
     for (const [id, d] of Object.entries(rec)) {
-      const dead = d.deletedAt && now - Date.parse(d.deletedAt) > TOMBSTONE_TTL;
-      const old = extra?.(d) ?? false;
-      if ((dead || old) && !outbox.has(`${coll}/${id}`)) {
-        changed = true;
+      const key = `${coll}/${id}`;
+      if (d.purged) {
+        if (paired && outbox.has(key)) continue; // still has to reach the other devices
+        delete edit()[id];
+        outbox.delete(key);
         continue;
       }
-      out[id] = d;
+      const dead = !!d.deletedAt && now - Date.parse(d.deletedAt) > TOMBSTONE_TTL;
+      if (!dead && !(extra?.(d) ?? false)) continue;
+      if (!paired) {
+        delete edit()[id];
+        outbox.delete(key);
+        continue;
+      }
+      edit()[id] = { id, createdAt: d.createdAt, updatedAt: nextStamp(nowIso, d.updatedAt), deletedAt: d.deletedAt ?? nowIso, purged: true } as unknown as T;
+      outbox.add(key);
     }
-    return changed ? out : rec;
+    return out ?? rec;
   };
   const oldDay = (d: { updatedAt: string }) => now - Date.parse(d.updatedAt) > HISTORY_TTL;
   return {
@@ -95,11 +117,12 @@ export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()
 
 export type BootResult = { db: Collections; outbox: Set<OutboxKey>; migration: MigrationReport | null; fresh: boolean };
 
-export function loadLocal(): BootResult {
+/** `paired`: whether this device has sync creds (decides how housekeep prunes). */
+export function loadLocal(opts: { paired?: boolean; now?: number } = {}): BootResult {
   const outbox = new Set<OutboxKey>(read<OutboxKey[]>(KEYS.outbox) ?? []);
   const stored = read<Stored>(KEYS.db);
   if (stored?.db) {
-    return { db: housekeep(normalizeDb(stored.db), outbox), outbox, migration: null, fresh: false };
+    return { db: housekeep(normalizeDb(stored.db), outbox, opts.now ?? Date.now(), !!opts.paired), outbox, migration: null, fresh: false };
   }
   const v1 = read<unknown>(KEYS.v1);
   const migrated = v1 ? migrateV1(v1) : null;
