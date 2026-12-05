@@ -118,7 +118,7 @@ button.jd-main { cursor: pointer; border-radius: 12px; }
   .wn-meta { font-size: 0.8125rem; }
   .wn-reason { font-size: 0.8125rem; }
   .wn-actions { gap: 10px; }
-  .wn-card .btn:not(.btn-sm) { min-height: 46px; font-size: 0.9375rem; }
+  .wn-card .btn:not(.btn-sm):not(.btn-ghost) { min-height: 46px; font-size: 0.9375rem; }
   .wn-clock { font-size: 3rem; }
   .jd-heading { font-size: 1.25rem; }
   .jd-actions { gap: 10px; }
