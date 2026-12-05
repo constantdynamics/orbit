@@ -9,6 +9,7 @@ import { store } from "@/store/instance";
 import { Button, Icon, Planet, Sheet } from "@/ui/kit";
 import { navigate } from "@/ui/shell/router";
 import { cleanWeekHash, clearWeekLink, useWeekLink } from "@/ui/shell/weekLink";
+import { keepWelcomeAfterImport } from "@/ui/shell/welcomeGate";
 
 const WEEKDAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -130,7 +131,9 @@ function WeekImport({ raw }: { raw: string }) {
 
   const add = () => {
     // Re-plan against the latest data (sync may have brought blocks in meanwhile).
-    const fresh = plan(store.getState().db, payload, new Date().toISOString(), revive);
+    const db = store.getState().db;
+    const fresh = plan(db, payload, new Date().toISOString(), revive);
+    keepWelcomeAfterImport(db, db.meta.settings.onboarded); // a fresh device still gets Welcome after this sheet
     if (fresh.moments.length || fresh.settingsPatch) apply(fresh);
     clearWeekLink();
     navigate("/week");

@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import type { Collections } from "@/domain/types";
 import { refreshWebReminders, webNotifySupported } from "@/lib/webReminders";
 import { isNative, native } from "@/native/bridge";
 import { actions } from "@/store/actions";
@@ -9,8 +8,7 @@ import { store } from "@/store/instance";
 import { Button, Icon, Sheet } from "@/ui/kit";
 import { OrbitMark } from "./OrbitMark";
 import { navigate, useRoute } from "./router";
-
-const isFresh = (db: Collections) => !Object.values(db.tasks).some((t) => !t.deletedAt) && !Object.values(db.moments).some((m) => !m.deletedAt);
+import { welcomeVisible } from "./welcomeGate";
 
 function finish() {
   actions.updateSettings({ onboarded: true });
@@ -24,7 +22,7 @@ async function askNotifications(): Promise<boolean> {
 
 /** First run on a fresh device: pair with an Orbit you already use, or start fresh. */
 export function Welcome() {
-  const show = useApp((s) => !s.migration && s.sync.phase === "off" && !s.db.meta.settings.onboarded && isFresh(s.db));
+  const show = useApp(welcomeVisible);
   const onKoppel = useRoute().path === "/koppel"; // a pairing link was opened: never cover "Dit apparaat koppelen?"
   const [step, setStep] = useState<"start" | "notify">("start");
   if (!show || onKoppel) return null;
