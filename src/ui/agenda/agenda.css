@@ -39,7 +39,13 @@
 .wk-line { position: absolute; left: calc(var(--wk-gutter) + var(--wk-gap)); right: 0; height: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .wk-hours { position: relative; }
 .wk-hour { position: absolute; right: 4px; font-size: 0.625rem; line-height: 12px; color: var(--text3); }
-.wk-col { position: relative; border-radius: 12px; }
+.wk-col { position: relative; border-radius: 12px; container-type: inline-size; }
+/* Left inset of a block on top of a long one (see WeekGrid). */
+.wk-block[data-ontop] { --ot: 3px; }
+.wk-compact .wk-block[data-ontop] { --ot: 2px; }
+@container (min-width: 88px) {
+  .wk-block[data-ontop] { --ot: 26%; }
+}
 .wk-compact .wk-col { border-radius: 10px; }
 .wk-col[data-today] { background-color: var(--accent-faint); }
 
@@ -58,7 +64,7 @@
 .wk-compact .wk-block { padding: 3px; }
 .wk-7 .wk-title, .wk-compact .wk-title { font-size: 0.625rem; }
 .wk-block[data-kind="skip"] .wk-title { text-decoration: line-through; color: var(--text2); }
-.wk-time { font-size: 0.625rem; line-height: 1.2; color: var(--text2); white-space: nowrap; }
+.wk-time { font-size: 0.625rem; line-height: 1.2; color: var(--text2); }
 /* Times on one-off blocks (30% tint) use text: text2 would drop under 4.5:1 there (SPEC §11.2). */
 .wk-block[data-kind="los"] .wk-time { color: var(--text); }
 .wk-note { font-size: 0.625rem; font-weight: 500; line-height: 1.2; color: var(--text2); }

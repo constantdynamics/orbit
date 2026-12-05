@@ -51,7 +51,7 @@ export function Focus() {
     const running = timer.status === "running";
     const left = timerRemainingMs(timer, now);
     return (
-      <Panel title="Focus" sub={timer.label} className="focus-panel" stackGap="1.5rem">
+      <Panel title="Focus" sub={timer.label === "Focus" ? "Eén ding tegelijk. De rest wacht wel." : timer.label} className="focus-panel" stackGap="1.5rem">
         <Ring value={timerProgress(timer, now)}>
           <div>
             <p className="focus-clock tnum" aria-live="off">

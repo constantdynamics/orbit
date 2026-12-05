@@ -189,8 +189,10 @@ export function WeekGrid({
                     {
                       top,
                       height: h,
-                      left: `calc(${b.left}% + ${inset}px)`,
-                      width: `calc(${b.width}% - ${inset * 2}px)`,
+                      // On top of a long block: inset by --ot on the left (3px, or a quarter of
+                      // a wide column so the title underneath stays readable) and 3px on the right.
+                      left: b.onTop ? `calc(var(--ot) + (100% - var(--ot) - ${inset}px) * ${b.left / 100})` : `${b.left}%`,
+                      width: b.onTop ? `calc((100% - var(--ot) - ${inset}px) * ${b.width / 100})` : `${b.width}%`,
                       zIndex: b.z,
                       ["--cat" as string]: b.color,
                     } as CSSProperties
@@ -203,7 +205,17 @@ export function WeekGrid({
                       {b.title}
                     </span>
                   ) : null}
-                  {b.skipped && h >= 40 && !compact ? <span className="wk-note">deze week niet</span> : showTime ? <span className="wk-time tnum">{`${fmt(b.startMin)}–${fmt(b.endMin)}`}</span> : null}
+                  {/* A space between title and time (ignored by the flex layout) keeps the visible
+                      text a readable part of the aria-label (axe label-content-name-mismatch). */}
+                  {" "}
+                  {/* The time and the note repeat the aria-label. */}
+                  {b.skipped && h >= 40 && !compact ? (
+                    <span className="wk-note" aria-hidden="true">
+                      deze week niet
+                    </span>
+                  ) : showTime ? (
+                    <span className="wk-time tnum" aria-hidden="true">{`${fmt(b.startMin)}–${fmt(b.endMin)}`}</span>
+                  ) : null}
                   {b.changed && !compact ? <Icon name="calendar-x" size={11} className="wk-changed" /> : null}
                 </button>
               );
