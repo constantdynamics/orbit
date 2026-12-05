@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+ backup / device transfer; see backup_rules.xml. -->
+<!-- Android 12+ backup / device transfer; see backup_rules.xml.
+     Cloud backup also leaves out the WebView's storage (app_webview/: localStorage, IndexedDB), because it holds the
+     sync credentials (PROTOCOL §10): an end-to-end key must never land in a cloud backup. A device-to-device
+     transfer keeps it, so a new phone carries the pairing along. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="orbit_native.xml" />
+        <exclude domain="root" path="app_webview/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="orbit_native.xml" />

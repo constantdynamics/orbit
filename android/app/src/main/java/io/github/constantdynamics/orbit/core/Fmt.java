@@ -56,6 +56,27 @@ public final class Fmt {
         return overdue > 0 ? open + " open · " + overdue + " te laat" : open + " open";
     }
 
+    private static final String[] DAYS = { "Zo", "Ma", "Di", "Wo", "Do", "Vr", "Za" };
+    private static final String[] MONTHS = { "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec" };
+
+    /** "Do 3 dec" (widget header). Fixed Dutch abbreviations: Java's nl CLDR gives "do 3 dec.". */
+    public static String dateShort(long now, TimeZone tz) {
+        java.util.Calendar c = java.util.Calendar.getInstance(tz);
+        c.setTimeInMillis(now);
+        return DAYS[c.get(java.util.Calendar.DAY_OF_WEEK) - 1] + " " + c.get(java.util.Calendar.DAY_OF_MONTH) + " "
+            + MONTHS[c.get(java.util.Calendar.MONTH)];
+    }
+
+    /** "2 van 9 gedaan" (today's tasks). */
+    public static String doneOf(int done, int total) {
+        return done + " van " + total + " gedaan";
+    }
+
+    /** "Klaar om 14:35" (timer end). */
+    public static String endsAt(long endsMs, TimeZone tz) {
+        return "Klaar om " + clock(endsMs, tz);
+    }
+
     /** "Vrijdag 4 december" — used when the stored snapshot is from another day. */
     public static String dateLabel(long now, TimeZone tz) {
         SimpleDateFormat f = new SimpleDateFormat("EEEE d MMMM", NL);

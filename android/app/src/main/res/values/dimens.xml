@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="widget_radius">22dp</dimen>
+    <!-- Planetarium cards: 28 dp. Android 12+ follows the launcher's widget radius (values-v31). -->
+    <dimen name="widget_radius">28dp</dimen>
+    <dimen name="widget_pill_radius">32dp</dimen>
 </resources>

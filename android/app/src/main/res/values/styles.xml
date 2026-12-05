@@ -18,19 +18,19 @@
         <item name="colorAccent">@color/orbit_accent</item>
     </style>
 
-    <!-- Android 12 SplashScreen (core-splashscreen backports it): the mark on the space background. -->
+    <!-- Android 12 SplashScreen (core-splashscreen backports it): the mark on the Ruimte ground. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/orbit_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 
-    <!-- Floating quick add over the home screen. -->
+    <!-- Floating quick add over the home screen (scrim 0.62, SPEC §1.2; AMOLED sets 0.60 in code). -->
     <style name="Theme.Orbit.QuickAdd" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.45</item>
+        <item name="android:backgroundDimAmount">0.62</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowAnimationStyle">@style/Animation.Orbit.QuickAdd</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -43,5 +43,32 @@
     <style name="Animation.Orbit.QuickAdd" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/quick_add_enter</item>
         <item name="android:activityCloseExitAnimation">@anim/quick_add_exit</item>
+    </style>
+
+    <!-- Widget text (RemoteViews cannot load app fonts: system sans with weights, tabular numbers). -->
+    <style name="TextAppearance.Orbit.Widget" parent="">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textColor">@color/orbit_text</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <!-- 600: card titles, button labels. sans-serif-medium before API 28; values-v28 adds textFontWeight. -->
+    <style name="TextAppearance.Orbit.Widget.Strong">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- 500: labels. -->
+    <style name="TextAppearance.Orbit.Widget.Medium">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- Times, counts and durations. -->
+    <style name="TextAppearance.Orbit.Widget.Numeral">
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+
+    <style name="TextAppearance.Orbit.Widget.Numeral.Strong">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
 </resources>

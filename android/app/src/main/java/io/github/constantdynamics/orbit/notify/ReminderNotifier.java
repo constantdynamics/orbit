@@ -11,7 +11,11 @@ import io.github.constantdynamics.orbit.core.Theme;
 import io.github.constantdynamics.orbit.data.OrbitStore;
 import io.github.constantdynamics.orbit.receiver.ActionReceiver;
 
-/** Reminder notifications, styled per kind (prep / start / task / morning / winddown). */
+/**
+ * Reminder notifications per kind (prep / start / task / morning / winddown), Planetarium style:
+ * every Orbit notification uses the palette accent a1 (header, actions); the item or category
+ * colour stays in the badge icon; the kind shows in the header ("Orbit · Voorbereiding · 17:30").
+ */
 public final class ReminderNotifier {
 
     private ReminderNotifier() {}
@@ -30,11 +34,12 @@ public final class ReminderNotifier {
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, morning ? Channels.MORNING : Channels.REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_orbit)
-            .setLargeIcon(Graphics.badge(c, icon, color, 64))
+            .setLargeIcon(Graphics.badge(c, icon, color, th, 48))
             .setContentTitle(r.title)
             .setContentText(r.body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(r.body))
-            .setColor(color)
+            .setColor(th.accent)
+            .setSubText(label(r.kind))
             .setWhen(r.atMs)
             .setShowWhen(true)
             .setAutoCancel(true)
@@ -92,6 +97,24 @@ public final class ReminderNotifier {
                 return Nav.ROUTE_PLANNING;
             default:
                 return Nav.ROUTE_TODAY;
+        }
+    }
+
+    /** Header label per kind (setSubText). */
+    static String label(String kind) {
+        switch (kind) {
+            case "prep":
+                return "Voorbereiding";
+            case "start":
+                return "Agenda";
+            case "task":
+                return "Taak";
+            case "morning":
+                return "Ochtend";
+            case "winddown":
+                return "Afbouwen";
+            default:
+                return null;
         }
     }
 
