@@ -72,4 +72,10 @@ describe("freeRangeDates / periodError", () => {
     expect(periodError("2027-07-10", "2027-07-09")).toMatch(/voor ‘Van’/);
     expect(periodError("", "2027-07-09")).toMatch(/Kies/);
   });
+
+  it("refuses dates that are no real calendar day (a 5-digit year typed in a date field)", () => {
+    expect(periodError("2026-12-07", "20270-12-07")).toBe("Kies een geldige datum.");
+    expect(periodError("2026-02-30", "2026-03-01")).toBe("Kies een geldige datum.");
+    expect(periodError("2026-12-07", "2027-12-07")).toBeNull();
+  });
 });

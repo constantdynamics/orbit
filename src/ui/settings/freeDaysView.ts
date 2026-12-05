@@ -1,7 +1,7 @@
 // View helpers for the "Vrije dagen" card (Meer) and the free-day labels.
 // Pure; relative imports only (vitest has no "@/" alias).
 import { addDays, diffDays, formatShort } from "../../domain/dates";
-import { freeDaysBetween, type FreeDayKind } from "../../domain/freedays";
+import { freeDaysBetween, type FreeDayKind, isValidDateKey } from "../../domain/freedays";
 import type { DateKey, FreeDayPrefs } from "../../domain/types";
 
 export type FreeRange = { from: DateKey; to: DateKey; name: string; kind: FreeDayKind };
@@ -53,6 +53,8 @@ export function formatFreeRange(r: FreeRange): string {
 /** Inline validation of an own free period (Dutch); null = valid. */
 export function periodError(from: string, to: string): string | null {
   if (!from || !to) return "Kies een begin- en einddatum.";
+  // A typed year with 5 digits ("20270-12-07") would compare as a later date and hide every day.
+  if (!isValidDateKey(from) || !isValidDateKey(to)) return "Kies een geldige datum.";
   if (to < from) return "‘Tot’ ligt voor ‘Van’. Kies een latere einddatum.";
   return null;
 }

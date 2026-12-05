@@ -130,7 +130,8 @@ export function FreeDaysSection() {
             onCancel={() => setAdding(false)}
             onSave={(p) => {
               const cur = normalizeFreeDayPrefs(store.getState().db.meta.settings.freeDays);
-              save({ ...cur, periods: [...cur.periods, p] });
+              // Stored data always matches what this card lists (normalize drops anything invalid).
+              save(normalizeFreeDayPrefs({ ...cur, periods: [...cur.periods, p] }));
               setAdding(false);
               store.toast("Vrije periode toegevoegd", "success");
             }}
