@@ -32,9 +32,13 @@ export const isColl = (c: unknown): c is CollName => typeof c === "string" && CO
 /** Canonical Date.prototype.toISOString() output (24 chars). */
 export const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-/** True when `s` is exactly what toISOString() produces for a real instant (regex AND round trip). */
+/**
+ * True when `s` is exactly what toISOString() produces for a real instant (regex AND round trip), from year 0001
+ * on: JavaScript round-trips year 0000, but the server (Postgres has no year 0) answers `invalid`, which would keep
+ * the doc out of sync for good (and make rotate impossible). The engine re-stamps such a doc instead.
+ */
 export function isCanonicalTs(s: unknown): s is string {
-  if (typeof s !== "string" || !TS_RE.test(s)) return false;
+  if (typeof s !== "string" || !TS_RE.test(s) || s.startsWith("0000")) return false;
   const t = Date.parse(s);
   return Number.isFinite(t) && new Date(t).toISOString() === s;
 }

@@ -33,6 +33,9 @@ describe("codec", () => {
     for (const bad of ["2026-12-04T09:00:00Z", "2026-12-04T09:00:00.123+00:00", "2026-13-45T09:00:00.000Z", "2026-02-30T00:00:00.000Z", " 2026-12-04T09:00:00.123Z", 0, null]) {
       expect(isCanonicalTs(bad), String(bad)).toBe(false);
     }
+    // Year 0000 round-trips in JavaScript, but the server (Postgres has no year 0) refuses it as `invalid`.
+    expect(isCanonicalTs("0000-01-01T00:00:00.000Z")).toBe(false);
+    expect(isCanonicalTs("0001-01-01T00:00:00.000Z")).toBe(true);
   });
 
   it("opaque keys are 32 url-safe chars, per collection and id", async () => {

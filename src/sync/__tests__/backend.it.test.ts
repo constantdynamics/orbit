@@ -78,6 +78,7 @@ const S = {
   xTask: { id: "it-task-xray-0001", title: "ITtaakVanXrayN4b" },
   dTask: { id: "it-task-delta-0001", title: "ITtaakVanDeltaK6c" },
   late: { id: "it-task-alfa-0009", title: "ITnaRotatieTaakY5v" },
+  year0: { id: "it-task-alfa-0010", title: "ITjaarNulTaakB6x" },
   settings: { wake: "05:47", sleep: "22:13", focusMinutes: 37, breakMinutes: 13, custom: "#1A2B3C" },
 };
 
@@ -455,6 +456,19 @@ describe.runIf(!!URL)("E2E sync against real Postgres (rpc shim + orbit2 migrati
       await A.engine.flush();
       expect(A.task(S.clockOk.id)?.title).toBe(S.clockOk.title);
       expect(A.task(S.clock.id)).toBeUndefined();
+    }, LONG);
+
+    it("a local stamp the server cannot store (year 0000, e.g. an old import) is re-stamped and syncs", async () => {
+      A.store.replaceDb({ ...A.db(), tasks: { ...A.db().tasks, [S.year0.id]: task(S.year0.id, S.year0.title, { updatedAt: "0000-01-01T00:00:00.000Z" }) as never } });
+      A.outbox.add(`tasks/${S.year0.id}`);
+      const mark = A.log.length;
+      await A.engine.flush();
+      const push = A.log.slice(mark).find((c) => c.fn === "orbit2_push")!;
+      expect((push.body as { results: string[] }).results).toEqual(["ok"]);
+      expect(A.sync().unsynced).toBe(0);
+      expect(A.task(S.year0.id)!.updatedAt > "2026").toBe(true);
+      await B.engine.flush();
+      expect(B.task(S.year0.id)?.title).toBe(S.year0.title);
     }, LONG);
 
     it("a corrupted server row is skipped (cursor moves on), then repaired from the local copy (P2)", async () => {
