@@ -1028,6 +1028,12 @@ export function createSync(deps: SyncDeps) {
     session: (): Session | null => current,
     /** The space id this device is paired with (also while starting); null when unpaired or corrupt. */
     pairedSpace: (): string | null => creds?.space ?? null,
+    /**
+     * Paired, but this device never pulled a row and still has docs to push: the
+     * space was created (or joined while empty) and the awaited first push failed
+     * (5xx, timeout, clock). A code must not be shown before that push (§5.6).
+     */
+    firstPushPending: (): boolean => !!creds && creds.cursor === 0 && outbox.size > 0,
     /** The transport (S3: `transport.client.rpc(...)` for the relay functions). */
     transport,
     createSpace,

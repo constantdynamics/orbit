@@ -192,6 +192,37 @@ describe("pairing: happy paths", () => {
     expect(w.server.rows(space).length).toBeGreaterThan(0);
   });
 
+  it("after a failed first push, Nieuwe code pushes before it shows a code (B never sees an empty space)", async () => {
+    const w = world();
+    const devA = device(w, { tasks: ["t-1", "t-2", "t-3"] });
+    let failPush = true;
+    w.server.use(async (call, next) => {
+      if (failPush && call.fn === "orbit2_push") return new Response(JSON.stringify({ code: "XX000" }), { status: 500 });
+      return next();
+    });
+    const A = initiator(w, devA);
+    void A.start();
+    await w.clock.until(() => phaseA(A) === "failed");
+    expect(A.getView()).toEqual({ phase: "failed", error: "server" });
+    expect(devA.engine.pairedSpace()).not.toBeNull(); // the space exists, its first push did not land
+    // Still failing: the retry shows the push error again, never a code.
+    void A.start();
+    await w.clock.until(() => phaseA(A) === "failed");
+    expect(calls(w, "open")).toHaveLength(0);
+    // Server back: the retry pushes first, then shows a code; B's preview has A's data.
+    failPush = false;
+    void A.start();
+    await w.clock.until(() => phaseA(A) === "showing");
+    const devB = device(w);
+    const B = responder(w, devB);
+    void B.submit(codeOf(A));
+    await w.clock.until(() => phaseB(B) === "preview");
+    const p = B.getView();
+    if (p.phase !== "preview") throw new Error();
+    expect(p.preview.empty).toBe(false);
+    expect(p.preview.counts.tasks).toBe(3);
+  });
+
   it("an empty space previews as empty and joins with Koppelen", async () => {
     const w = world();
     const devA = device(w);

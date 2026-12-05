@@ -158,4 +158,4 @@ export const backoffMs = (n: number): number => Math.min(10_000, 1_000 * 2 ** Ma
 export const TRANSIENT: ReadonlySet<SyncErrorKind> = new Set<SyncErrorKind>(["offline", "timeout", "server", "rate"]);
 
 /** What the pairing machines need from the sync engine (a subset of SyncEngine; tests pass the real one). */
-export type PairEngine = Pick<SyncEngine, "ready" | "session" | "createSpace" | "pairedSpace" | "status" | "prepareJoin" | "commitJoin" | "cancelJoin">;
+export type PairEngine = Pick<SyncEngine, "ready" | "session" | "createSpace" | "pairedSpace" | "firstPushPending" | "flush" | "status" | "prepareJoin" | "commitJoin" | "cancelJoin">;

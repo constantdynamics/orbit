@@ -174,7 +174,17 @@ export function createInitiator(deps: InitiatorDeps): Initiator {
   async function sessionFor(r: Run): Promise<Session> {
     let s = engine.session() ?? (await engine.ready());
     alive(r);
-    if (s) return s;
+    if (s) {
+      // §5.6: the code appears only once the space holds this device's data. After a failed first push
+      // ("Nieuwe code" after a server error, timeout or clock), push now; its error replaces the code.
+      if (engine.firstPushPending()) {
+        set(r, { phase: "creating" });
+        await engine.flush();
+        alive(r);
+        s = engine.session() ?? s;
+      }
+      return s;
+    }
     const st = engine.status();
     if (engine.pairedSpace() !== null || st.paired) throw new SyncError(st.errorKind ?? "pair-failed");
     if (st.errorKind === "corrupt-creds" || st.errorKind === "changed-elsewhere") throw new SyncError(st.errorKind);
