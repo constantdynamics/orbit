@@ -11,9 +11,7 @@
     <color name="orbit_text2">#B9B3DE</color>
     <color name="orbit_text3">#918AC0</color>
     <color name="orbit_accent">#4BE3B0</color>
-    <color name="orbit_accent2">#A78BFA</color>
     <color name="orbit_on_accent">#0A0C14</color>
     <!-- Hairline: rgba(200,190,255,0.14) as #AARRGGBB. -->
     <color name="orbit_border">#24C8BEFF</color>
-    <color name="orbit_danger">#FF6B7A</color>
 </resources>

@@ -52,16 +52,14 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
-    <!-- 600: card titles, button labels. sans-serif-medium is the fallback before API 28. -->
+    <!-- 600: card titles, button labels. sans-serif-medium before API 28; values-v28 adds textFontWeight. -->
     <style name="TextAppearance.Orbit.Widget.Strong">
         <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textFontWeight">600</item>
     </style>
 
     <!-- 500: labels. -->
     <style name="TextAppearance.Orbit.Widget.Medium">
         <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textFontWeight">500</item>
     </style>
 
     <!-- Times, counts and durations. -->
@@ -71,7 +69,6 @@
 
     <style name="TextAppearance.Orbit.Widget.Numeral.Strong">
         <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textFontWeight">600</item>
         <item name="android:fontFeatureSettings">tnum</item>
     </style>
 </resources>

@@ -11,7 +11,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clickable="true"
-    android:focusable="false">
+    android:focusable="false"
+    tools:ignore="MergeRootFrame,UselessParent">
 
     <LinearLayout
         android:id="@+id/qa_card"
@@ -57,7 +58,6 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:fontFamily="@font/outfit_medium"
-            android:labelFor="@id/qa_input"
             android:text="@string/quick_add_label"
             android:textColor="@color/orbit_text2"
             android:textSize="13sp" />
@@ -221,7 +221,8 @@
                 android:contentDescription="@string/quick_add_submit"
                 android:focusable="true"
                 android:gravity="center"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                tools:ignore="UseCompoundDrawables">
 
                 <ImageView
                     android:id="@+id/qa_add_icon"
