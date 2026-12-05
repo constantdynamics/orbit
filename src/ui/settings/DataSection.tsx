@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { todayKey } from "@/domain/dates";
 import { isNative, native } from "@/native/bridge";
 import { actions } from "@/store/actions";
@@ -7,7 +7,8 @@ import { exportBackup, importBackup } from "@/store/backup";
 import { useDb } from "@/store/hooks";
 import { store } from "@/store/instance";
 import { trashItems } from "@/store/selectors";
-import { Button, Icon, Sheet } from "@/ui/kit";
+import { Button, Field, Icon, Sheet } from "@/ui/kit";
+import { openWeekLink } from "@/ui/shell/weekLink";
 
 const KIND = { tasks: "Taak", moments: "Activiteit", lists: "Lijst" } as const;
 
@@ -71,6 +72,7 @@ export function DataSection() {
   };
 
   const shown = showAll ? trash : trash.slice(0, 5);
+  const [linkOpen, setLinkOpen] = useState(false);
 
   return (
     <section aria-labelledby="gegevens" id="sectie-gegevens" className="card meer-card">
@@ -101,7 +103,11 @@ export function DataSection() {
             e.target.value = "";
           }}
         />
+        <Button variant="tonal" icon="calendar-plus" className="grow" onClick={() => setLinkOpen(true)}>
+          Vaste week uit een link
+        </Button>
       </div>
+      <WeekLinkSheet open={linkOpen} onClose={() => setLinkOpen(false)} />
 
       <div className="inset trash-box">
         <p className="m-0 flex items-center gap-2.5 font-semibold">
@@ -156,5 +162,78 @@ export function DataSection() {
         </p>
       </Sheet>
     </section>
+  );
+}
+
+/**
+ * Paste a one-time week link (DECISIONS 22) inside the app. In the Android app this is the way in: a tap on the
+ * link in a chat opens the browser, whose storage the app never sees.
+ */
+function WeekLinkSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState(false);
+  const errorId = useId();
+  const close = () => {
+    setValue("");
+    setError(false);
+    onClose();
+  };
+  const submit = () => {
+    if (!value.trim()) return;
+    if (!openWeekLink(value)) return setError(true);
+    close(); // WeekImportSheet (rendered by the shell) takes over
+  };
+  return (
+    <Sheet
+      open={open}
+      onClose={close}
+      title="Vaste week uit een link"
+      footer={
+        <div className="flex gap-2 justify-end">
+          <Button variant="ghost" onClick={close}>
+            Annuleren
+          </Button>
+          <Button variant="primary" onClick={submit} disabled={!value.trim()}>
+            Bekijken
+          </Button>
+        </div>
+      }
+    >
+      <form
+        className="flex flex-col gap-3"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <p className="m-0 font-body text-sm leading-normal text-text2">Kopieer de link die je kreeg en plak hem hier. Je ziet eerst wat er wordt toegevoegd.</p>
+        <Field label="Link">
+          <input
+            className="input"
+            style={error ? { borderColor: "var(--danger)" } : undefined}
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setError(false);
+            }}
+            placeholder="https://…/#/week?d=…"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            inputMode="url"
+            enterKeyHint="go"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+          />
+        </Field>
+        {error ? (
+          <p id={errorId} className="m-0 text-sm text-danger" role="alert">
+            Dit is geen link voor een vaste week. Kopieer de hele link en probeer het opnieuw.
+          </p>
+        ) : null}
+      </form>
+    </Sheet>
   );
 }

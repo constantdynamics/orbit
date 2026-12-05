@@ -4,6 +4,7 @@
 // the payload out of the URL with history.replaceState (so a reload or a shared
 // screenshot never repeats it) and keeps it in memory for WeekImportSheet. The data
 // only ever lives in the URL fragment, which browsers never send to a server.
+// Inside the Android app the link is pasted (Meer > Gegevens) or scanned: openWeekLink().
 import { useSyncExternalStore } from "react";
 
 let pending: string | null = null;
@@ -60,6 +61,29 @@ export function captureWeekLink(): void {
     listening = true;
     window.addEventListener("hashchange", take);
   }
+}
+
+/**
+ * The payload of a week link the user pasted or scanned inside the app: a full URL
+ * (".../orbit/#/week?d=…") or just its fragment. The Android app never receives the
+ * link itself (a tap in a chat opens the browser), so Meer > Gegevens offers this.
+ * Whitespace is dropped (base64url has none; chat apps wrap long links). Null when
+ * the text is not a week link with a payload.
+ */
+export function weekLinkPayload(text: string): string | null {
+  const t = text.replace(/\s+/g, "");
+  const i = t.indexOf("#");
+  const d = parseWeekHash(i >= 0 ? t.slice(i) : t);
+  return d ? d : null;
+}
+
+/** Open the "Vaste week toevoegen?" sheet for a pasted or scanned week link. False: not a week link. */
+export function openWeekLink(text: string): boolean {
+  const d = weekLinkPayload(text);
+  if (d === null) return false;
+  pending = d;
+  listeners.forEach((l) => l());
+  return true;
 }
 
 /** The sheet is done (added, cancelled or closed). */

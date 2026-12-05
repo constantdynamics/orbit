@@ -20,6 +20,7 @@ import { type KoppelRequest, parseScanned, pendingKoppel, setPendingKoppel, subs
 import { Button, Icon, Sheet } from "@/ui/kit";
 import { getRoute, navigate } from "@/ui/shell/router";
 import { syncLabel } from "@/ui/shell/Sidebar";
+import { openWeekLink } from "@/ui/shell/weekLink";
 import { NOT_A_CODE, spelled } from "./pairing/copy";
 import { EnterCodeSheet } from "./pairing/EnterCodeSheet";
 import { Line } from "./pairing/Line";
@@ -73,6 +74,7 @@ export function SyncSection({ koppel }: { koppel: boolean }) {
   };
   const onScanned = (text: string) => {
     setScanOpen(false);
+    if (openWeekLink(text)) return; // a scanned week link opens "Vaste week toevoegen?"
     const req = parseScanned(text);
     if (req.kind === "code") void getResponder().submit(req.code.code);
     else setNotice(req.kind === "outdated" ? dutch("outdated-link") : NOT_A_CODE);
