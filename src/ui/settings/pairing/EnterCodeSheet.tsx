@@ -4,6 +4,7 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { dutch, STATUS_TEXT } from "@/sync/errors";
 import { getResponder, responderStore } from "@/sync/pairing/active";
+import { formatCode } from "@/sync/pairing/code";
 import { responderText } from "@/sync/pairing/responder";
 import { Button, Field, Sheet } from "@/ui/kit";
 import { previewSentence } from "./copy";
@@ -45,8 +46,8 @@ export function EnterCodeSheet({ onDone }: { onDone?: () => void }) {
           <Field label="Code van je andere apparaat" hint="8 tekens, bijvoorbeeld K7PQ-M3TZ">
             <input
               className="input tnum uppercase"
-              style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.08em" }}
-              value={value}
+              style={{ fontSize: 22, fontWeight: 600, letterSpacing: "0.08em", ...(error ? { borderColor: "var(--danger)" } : null) }}
+              value={busy ? formatCode(view.code) : value}
               onChange={(e) => setValue(e.target.value)}
               disabled={busy}
               autoComplete="one-time-code"
