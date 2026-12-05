@@ -5,8 +5,11 @@ import type { Collections, DateKey, Occurrence } from "@/domain/types";
 
 const occCache = new WeakMap<object, Map<string, Occurrence[]>>();
 
-/** Cache key object for the four collections the agenda reads. */
-const agendaKeys = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, object>>>>();
+/** Stand-in key when no free-day prefs are passed. */
+const NO_FREE_DAYS = {};
+
+/** Cache key object for the four collections the agenda reads, plus the free-day prefs. */
+const agendaKeys = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, object>>>>>();
 function agendaToken(src: AgendaSource): object {
   let a = agendaKeys.get(src.moments);
   if (!a) agendaKeys.set(src.moments, (a = new WeakMap()));
@@ -14,8 +17,12 @@ function agendaToken(src: AgendaSource): object {
   if (!b) a.set(src.exceptions, (b = new WeakMap()));
   let c = b.get(src.categories);
   if (!c) b.set(src.categories, (c = new WeakMap()));
-  let tok = c.get(src.prepChecks);
-  if (!tok) c.set(src.prepChecks, (tok = {}));
+  let e = c.get(src.prepChecks);
+  if (!e) c.set(src.prepChecks, (e = new WeakMap()));
+  // Free days change which routine occurrences exist, so they are part of the key.
+  const fd: object = src.meta?.settings?.freeDays ?? NO_FREE_DAYS;
+  let tok = e.get(fd);
+  if (!tok) e.set(fd, (tok = {}));
   return tok;
 }
 
