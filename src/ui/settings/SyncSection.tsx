@@ -1,19 +1,39 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+// Meer → "Apparaten koppelen" (PROTOCOL §5.6–§5.8, §6, §8; SPEC-PLANETARIUM §6f, starry card).
+//   Unpaired: Toon mijn QR-code (this device shows a code; creates the encrypted cloud copy first) ·
+//             Scan QR-code (native scanner in the app, camera + BarcodeDetector on the web) · Code invoeren.
+//   Paired:   status + notices, Toon mijn QR-code (add a device), Nu synchroniseren,
+//             "Apparaat kwijt? Maak een nieuwe sleutel" (rotate) and Ontkoppelen (this device / also the cloud copy).
+//   The privacy line is always visible. #/koppel (a pairing link, captured by the router before the first render)
+//   shows "Dit apparaat koppelen?" with the code and an explicit Koppelen button.
+// The pairing machines are module-level (src/sync/pairing/active.ts); the sheets only subscribe to them.
+import { useState, useSyncExternalStore } from "react";
 import { isNative, native } from "@/native/bridge";
 import { getSync } from "@/store/boot";
-import { store } from "@/store/instance";
 import { useApp } from "@/store/hooks";
-import { formatCode, pairLink, parsePairPayload, qrSvg } from "@/sync/pairing";
-import { Button, Field, Icon, SectionHeader, Sheet } from "@/ui/kit";
-import { navigate } from "@/ui/shell/router";
+import type { SyncInfo } from "@/store/store";
+import { dutch, ERROR_ACTION, STATUS_TEXT, type SyncErrorKind, toSyncError } from "@/sync/errors";
+import { cryptoAvailable } from "@/sync/keys";
+import { getInitiator, getResponder } from "@/sync/pairing/active";
+import { formatCode } from "@/sync/pairing/code";
+import { type KoppelRequest, parseScanned, pendingKoppel, setPendingKoppel, subscribeKoppel } from "@/sync/pairing/link";
+import { Button, Icon, SectionHeader, Sheet } from "@/ui/kit";
+import { getRoute, navigate } from "@/ui/shell/router";
 import { syncLabel } from "@/ui/shell/Sidebar";
+import { NOT_A_CODE, spelled } from "./pairing/copy";
+import { EnterCodeSheet } from "./pairing/EnterCodeSheet";
+import { Line } from "./pairing/Line";
+import { ScanSheet } from "./pairing/ScanSheet";
+import { ShowCodeSheet } from "./pairing/ShowCodeSheet";
 
-function errorText(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
-  if (/network|fetch|Failed/i.test(msg)) return "Geen verbinding. Probeer het opnieuw zodra je online bent.";
-  return msg || "Er ging iets mis.";
-}
+/** Errors Orbit retries by itself: shown quietly, not as an alert. */
+const QUIET = new Set<SyncErrorKind>(["offline", "timeout", "server", "rate"]);
+/** Errors that leave nothing to do but their repair action. */
+const BROKEN = new Set<SyncErrorKind>(["auth", "corrupt-creds", "changed-elsewhere"]);
+
+const noSubscribe = () => () => {};
+const serverTrue = () => true;
+const serverNull = () => null;
 
 function timeAgo(ms: number | null): string {
   if (!ms) return "";
@@ -24,259 +44,322 @@ function timeAgo(ms: number | null): string {
   return `om ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-/** "Apparaten koppelen": QR on one device, scan (or type the code) on the other. */
-export function SyncSection({ pair }: { pair: { s: string; k: string } | null }) {
+function leaveKoppelRoute() {
+  if (getRoute().path === "/koppel") navigate("/meer", { replace: true });
+}
+
+/** `koppel`: the #/koppel route is open (a pairing link; the router already moved its code into memory). */
+export function SyncSection({ koppel }: { koppel: boolean }) {
   const sync = useApp((s) => s.sync);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [show, setShow] = useState<{ link: string; code: string | null; expires: string | null } | null>(null);
-  const [codeOpen, setCodeOpen] = useState(false);
+  const cryptoOk = useSyncExternalStore(noSubscribe, cryptoAvailable, serverTrue);
+  const pending = useSyncExternalStore(subscribeKoppel, pendingKoppel, serverNull);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [rotating, setRotating] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const paired = sync.phase !== "off";
 
-  const run = async (label: string, fn: () => Promise<void>) => {
-    setBusy(label);
-    setError(null);
-    try {
-      await fn();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
+  const paired = sync.paired;
+  const broken = !!sync.errorKind && BROKEN.has(sync.errorKind);
+  const action = sync.errorKind ? ERROR_ACTION[sync.errorKind] : undefined;
+
+  const showCode = () => {
+    setNotice(null);
+    void getInitiator().start();
   };
-
-  const showQr = () =>
-    run("qr", async () => {
-      const eng = getSync();
-      if (!eng) throw new Error("Nog even geduld, Orbit start op.");
-      const creds = eng.creds ?? (await eng.createSpace());
-      let code: string | null = null;
-      let expires: string | null = null;
-      try {
-        const c = await eng.makeCode();
-        code = formatCode(c.code);
-        expires = c.expires_at;
-      } catch {
-        /* the QR still works without a code */
-      }
-      setShow({ link: pairLink(creds.space, creds.secret), code, expires });
-    });
-
-  const join = (space: string, secret: string) =>
-    run("join", async () => {
-      const eng = getSync();
-      if (!eng) throw new Error("Nog even geduld, Orbit start op.");
-      await eng.join(space, secret);
-      store.toast("Gekoppeld — je gegevens worden samengevoegd", "success");
-      navigate("/vandaag", { replace: true });
-    });
-
+  const enterCode = () => {
+    setNotice(null);
+    getResponder().open();
+  };
+  const onScanned = (text: string) => {
+    setScanOpen(false);
+    const req = parseScanned(text);
+    if (req.kind === "code") void getResponder().submit(req.code.code);
+    else setNotice(req.kind === "outdated" ? dutch("outdated-link") : NOT_A_CODE);
+  };
   const scan = async () => {
-    if (isNative()) {
-      const text = await native.scanQr();
-      if (!text) return;
-      const p = parsePairPayload(text);
-      if (!p) return setError("Dit is geen Orbit-koppelcode.");
-      return join(p.space, p.secret);
-    }
-    setScanOpen(true);
+    setNotice(null);
+    if (!isNative()) return setScanOpen(true);
+    const text = await native.scanQr();
+    if (text) onScanned(text);
   };
+
+  const onAction = async () => {
+    if (!action) return;
+    if (action.action === "reload") return window.location.reload();
+    setBusy(true);
+    try {
+      await getSync()?.forget();
+    } catch (e) {
+      setNotice(dutch(toSyncError(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const lines: string[] = [];
+  if (sync.newerFormat) lines.push(STATUS_TEXT.newerFormat);
+  if (sync.skipped) lines.push(STATUS_TEXT.skipped(sync.skipped));
+  for (const t of sync.tooLarge) lines.push(STATUS_TEXT.tooLarge(t.title));
+  if (sync.unsynced) lines.push(STATUS_TEXT.unsynced(sync.unsynced));
 
   return (
-    <section aria-labelledby="koppelen" id="sectie-sync" className="card flex flex-col gap-3">
+    <section aria-labelledby="koppelen" id="sectie-sync" className="card starry flex flex-col gap-3.5">
       <SectionHeader id="koppelen" icon="devices" title="Apparaten koppelen" className="mb-0" />
 
-      {pair ? (
-        <div className="p-3 rounded-2xl bg-surface2 flex flex-col gap-3">
-          <p className="m-0 font-semibold">Dit apparaat koppelen?</p>
-          <p className="m-0 text-sm text-text2">
-            {paired ? "Dit apparaat is al gekoppeld. Als je doorgaat, stap je over naar de andere koppeling; je gegevens worden samengevoegd." : "Je taken, agenda en instellingen worden samengevoegd en blijven daarna gelijk op beide apparaten."}
-          </p>
-          <div className="flex gap-2">
-            <Button variant="primary" icon="link" disabled={!!busy} onClick={() => void join(pair.s, pair.k)}>
-              {busy === "join" ? "Koppelen…" : "Koppelen"}
-            </Button>
-            <Button variant="ghost" onClick={() => navigate("/meer", { replace: true })}>
-              Niet nu
-            </Button>
-          </div>
+      {koppel && pending ? <KoppelCard req={pending} paired={paired} cryptoOk={cryptoOk} /> : null}
+
+      {!paired ? (
+        <p className="m-0 font-body text-sm leading-normal text-text2">
+          Gebruik Orbit op meer apparaten, bijvoorbeeld je telefoon en je laptop. Toon op het ene apparaat een code en scan of typ die op het andere: al je gegevens komen mee.
+        </p>
+      ) : null}
+
+      <StatusLine sync={sync} />
+
+      {sync.errorKind && sync.phase !== "syncing" && !(sync.errorKind === "offline" && sync.phase === "offline") ? (
+        <div className="flex flex-col gap-2">
+          {QUIET.has(sync.errorKind) ? (
+            <p className="m-0 text-sm text-text2" role="status">
+              {dutch(sync.errorKind)}
+            </p>
+          ) : (
+            <p className="m-0 text-sm text-danger" role="alert">
+              {dutch(sync.errorKind)}
+            </p>
+          )}
+          {action ? (
+            <div>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void onAction()}>
+                {action.label}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {pair ? null : (
-        <>
-        <p className="m-0 flex items-center gap-2 text-sm">
-          <Icon name={!paired ? "cloud-slash" : sync.phase === "error" ? "warning-circle" : "arrows-clockwise"} size={18} className={sync.phase === "error" ? "text-danger" : "text-accent"} />
-          <span>
-            {syncLabel(sync.phase, sync.lastSyncAt)}
-            {paired && sync.lastSyncAt && sync.phase === "idle" ? <span className="text-text2"> · {timeAgo(sync.lastSyncAt)}</span> : null}
-          </span>
+      {lines.map((l) => (
+        <p key={l} className="m-0 flex items-start gap-2 text-sm text-text2">
+          <Icon name="info" size={18} className="text-text2 shrink-0 mt-px" />
+          <span>{l}</span>
         </p>
-        {sync.error ? <p className="m-0 text-sm text-danger">{sync.error}</p> : null}
-        <p className="m-0 text-sm text-text2">
-          {paired ? "Laat de QR-code zien om nog een apparaat toe te voegen." : "Toon de QR-code op het ene apparaat en scan hem met het andere. Daarna synchroniseert alles vanzelf."}
-        </p>
+      ))}
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" icon="qr-code" disabled={!!busy} onClick={() => void showQr()}>
-            {busy === "qr" ? "Even geduld…" : "Toon mijn QR-code"}
+      <p className="m-0 flex items-start gap-2 font-body text-sm leading-normal text-text2">
+        <Icon name="key" size={18} className="text-accent shrink-0 mt-0.5" />
+        <span>{STATUS_TEXT.privacy}</span>
+      </p>
+
+      {!cryptoOk ? (
+        <p className="m-0 text-sm text-danger" role="alert">
+          {dutch("unsupported")}
+        </p>
+      ) : null}
+
+      {!paired ? (
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+          <Button variant="primary" icon="qr-code" className="w-full sm:w-auto" disabled={!cryptoOk} onClick={showCode}>
+            Toon mijn QR-code
           </Button>
-          <Button variant="secondary" icon="scan" disabled={!!busy} onClick={() => void scan()}>
-            Scan een QR-code
+          <Button variant="secondary" icon="scan" className="w-full sm:w-auto" disabled={!cryptoOk} onClick={() => void scan()}>
+            Scan QR-code
           </Button>
-          <Button variant="ghost" icon="keyboard" disabled={!!busy} onClick={() => setCodeOpen(true)}>
+          <Button variant="secondary" icon="keyboard" className="w-full sm:w-auto" disabled={!cryptoOk} onClick={enterCode}>
             Code invoeren
           </Button>
         </div>
-        {paired ? (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="ghost" icon="arrows-clockwise" onClick={() => void getSync()?.syncNow()}>
+      ) : !broken ? (
+        <>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+            <Button variant="primary" icon="qr-code" className="w-full sm:w-auto" disabled={!cryptoOk || sync.starting} onClick={showCode}>
+              Toon mijn QR-code
+            </Button>
+            <Button variant="secondary" icon="arrows-clockwise" className="w-full sm:w-auto" disabled={sync.starting || sync.phase === "syncing"} onClick={() => void getSync()?.syncNow()}>
               Nu synchroniseren
             </Button>
-            <Button size="sm" variant="ghost" icon="sign-out" onClick={() => setLeaving(true)}>
+          </div>
+          <div className="flex flex-col items-start -ml-3">
+            <Button variant="ghost" icon="key" disabled={sync.starting} onClick={() => setRotating(true)}>
+              Apparaat kwijt? Maak een nieuwe sleutel
+            </Button>
+            <Button variant="ghost" icon="sign-out" onClick={() => setLeaving(true)}>
               Ontkoppelen
             </Button>
           </div>
-        ) : null}
         </>
-      )}
-      {error ? (
+      ) : null}
+
+      {notice ? (
         <p className="m-0 text-sm text-danger" role="alert">
-          {error}
+          {notice}
         </p>
       ) : null}
 
-      <Sheet open={!!show} onClose={() => setShow(null)} title="Scan met je andere apparaat">
-        {show ? (
-          <div className="flex flex-col items-center gap-3 text-center">
-            <div className="p-3 rounded-2xl bg-white" style={{ width: 232, height: 232 }} aria-label="QR-code om te koppelen" role="img" dangerouslySetInnerHTML={{ __html: qrSvg(show.link) }} />
-            {show.code ? (
-              <>
-                <p className="m-0 text-sm text-text2">Of typ deze code op het andere apparaat:</p>
-                <p className="m-0 display tnum text-3xl font-semibold tracking-widest">{show.code}</p>
-                <p className="m-0 text-xs text-text3">10 minuten geldig, één keer te gebruiken</p>
-              </>
-            ) : null}
-            <p className="m-0 text-xs text-text3 max-w-80">Deel deze code alleen met je eigen apparaten: wie hem heeft, kan je gegevens zien.</p>
-          </div>
-        ) : null}
-      </Sheet>
-
-      <CodeSheet open={codeOpen} busy={busy === "join"} onClose={() => setCodeOpen(false)} onRedeem={(code) =>
-        run("join", async () => {
-          const eng = getSync();
-          if (!eng) throw new Error("Nog even geduld, Orbit start op.");
-          await eng.redeemCode(code);
-          setCodeOpen(false);
-          store.toast("Gekoppeld — je gegevens worden samengevoegd", "success");
-        })
-      } />
-      <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} onResult={(text) => {
-        setScanOpen(false);
-        const p = parsePairPayload(text);
-        if (!p) return setError("Dit is geen Orbit-koppelcode.");
-        void join(p.space, p.secret);
-      }} />
-
-      <Sheet open={leaving} onClose={() => setLeaving(false)} title="Ontkoppelen?">
-        <p className="m-0 text-text2">Dit apparaat stopt met synchroniseren. Je gegevens blijven hier staan.</p>
-        <div className="flex flex-col gap-2 mt-4">
-          <Button variant="primary" onClick={() => void getSync()?.leave(false).then(() => setLeaving(false))}>
-            Alleen dit apparaat ontkoppelen
-          </Button>
-          <Button variant="danger" onClick={() => void run("leave", async () => { await getSync()?.leave(true); setLeaving(false); })}>
-            Ontkoppelen en cloudkopie wissen (alle apparaten)
-          </Button>
-        </div>
-      </Sheet>
+      <ShowCodeSheet />
+      <EnterCodeSheet onDone={leaveKoppelRoute} />
+      <ScanSheet open={scanOpen} onClose={() => setScanOpen(false)} onResult={onScanned} />
+      <RotateSheet open={rotating} onClose={() => setRotating(false)} />
+      <LeaveSheet open={leaving} onClose={() => setLeaving(false)} />
     </section>
   );
 }
 
-function CodeSheet({ open, busy, onClose, onRedeem }: { open: boolean; busy: boolean; onClose: () => void; onRedeem: (code: string) => void }) {
-  const [code, setCode] = useState("");
-  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+function StatusLine({ sync }: { sync: SyncInfo }) {
+  const icon = !sync.paired ? "cloud-slash" : sync.phase === "error" ? "warning-circle" : sync.phase === "offline" ? "wifi-slash" : "arrows-clockwise";
   return (
-    <Sheet open={open} onClose={onClose} title="Code invoeren">
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (clean.length === 8) onRedeem(clean);
-        }}
-      >
-        <Field label="Code van je andere apparaat" hint="8 tekens, bijv. K7PX-4219">
-          <input className="input display tnum text-2xl tracking-widest uppercase" value={formatCode(clean)} onChange={(e) => setCode(e.target.value)} maxLength={9} autoCapitalize="characters" autoComplete="one-time-code" inputMode="text" />
-        </Field>
-        <Button type="submit" variant="primary" disabled={clean.length !== 8 || busy}>
-          {busy ? "Koppelen…" : "Koppelen"}
+    <p className="m-0 flex items-center gap-2 text-sm text-text2">
+      <Icon name={icon} size={18} className={sync.phase === "error" ? "text-danger" : "text-accent"} />
+      <span>
+        {sync.starting ? "Gekoppeld" : syncLabel(sync.paired ? sync.phase : "off", sync.lastSyncAt)}
+        {sync.paired && sync.lastSyncAt && sync.phase === "idle" ? ` · ${timeAgo(sync.lastSyncAt)}` : null}
+      </span>
+    </p>
+  );
+}
+
+/** #/koppel: a pairing link was opened. Pairing needs an explicit tap. */
+function KoppelCard({ req, paired, cryptoOk }: { req: KoppelRequest; paired: boolean; cryptoOk: boolean }) {
+  const dismiss = () => {
+    setPendingKoppel(null);
+    leaveKoppelRoute();
+  };
+  const problem = req.kind === "outdated" ? dutch("outdated-link") : req.kind === "invalid" ? dutch("code-gone") : paired ? dutch("already-paired") : !cryptoOk ? dutch("unsupported") : null;
+
+  if (problem || req.kind !== "code") {
+    return (
+      <div className="inset flex flex-col gap-3">
+        <p className="m-0 text-sm text-danger" role="alert">
+          {problem}
+        </p>
+        <div>
+          <Button size="sm" variant="secondary" onClick={dismiss}>
+            Sluiten
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const code = req.code.code;
+  return (
+    <div className="inset flex flex-col gap-3" role="group" aria-labelledby="koppel-vraag">
+      <p id="koppel-vraag" className="m-0 font-semibold" style={{ fontSize: 17 }}>
+        Dit apparaat koppelen?
+      </p>
+      <p className="m-0 font-body text-sm leading-normal text-text2">Je opende een koppellink met deze code. Koppel alleen met je eigen apparaten.</p>
+      <p className="m-0 tnum" style={{ fontSize: 26, fontWeight: 600, letterSpacing: "0.08em", lineHeight: 1.2 }} aria-label={`Code: ${spelled(code)}`}>
+        {formatCode(code)}
+      </p>
+      <div className="flex flex-wrap gap-2.5">
+        <Button
+          variant="primary"
+          icon="devices"
+          onClick={() => {
+            setPendingKoppel(null);
+            void getResponder().submit(code);
+          }}
+        >
+          Koppelen
         </Button>
-      </form>
+        <Button variant="secondary" onClick={dismiss}>
+          Niet nu
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** "Apparaat kwijt? Maak een nieuwe sleutel" (§5.8): new cloud copy under a new key, then show a code. */
+function RotateSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    if (busy) return;
+    setError(null);
+    onClose();
+  };
+  const rotate = async () => {
+    const engine = getSync();
+    if (!engine) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await engine.rotate();
+      setBusy(false);
+      onClose();
+      void getInitiator().start(); // the remaining devices pair again with the new key
+    } catch (e) {
+      setBusy(false);
+      setError(dutch(toSyncError(e)));
+    }
+  };
+  return (
+    <Sheet open={open} onClose={close} title="Nieuwe sleutel maken?">
+      <div className="flex flex-col gap-4">
+        <p className="m-0 font-body text-sm leading-normal text-text2">{STATUS_TEXT.rotate}</p>
+        {busy ? <Line icon="cloud-check">{STATUS_TEXT.creating}</Line> : null}
+        {error ? (
+          <p className="m-0 text-sm text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-col gap-2.5">
+          <Button variant="primary" block icon="key" disabled={busy} onClick={() => void rotate()}>
+            {busy ? "Bezig…" : "Nieuwe sleutel maken"}
+          </Button>
+          <Button variant="secondary" block disabled={busy} onClick={close}>
+            Annuleren
+          </Button>
+        </div>
+      </div>
     </Sheet>
   );
 }
 
-type Detector = { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]> };
-
-/** Web: camera + BarcodeDetector where available; otherwise explain the camera-app route. */
-function ScanSheet({ open, onClose, onResult }: { open: boolean; onClose: () => void; onResult: (text: string) => void }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [state, setState] = useState<"idle" | "running" | "unsupported" | "denied">("idle");
-  useEffect(() => {
-    if (!open) return;
-    const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => Detector }).BarcodeDetector;
-    if (!BD || !navigator.mediaDevices?.getUserMedia) {
-      setState("unsupported");
-      return;
+/** "Ontkoppelen": only this device, or also delete the (encrypted) cloud copy. Local data always stays. */
+function LeaveSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [busy, setBusy] = useState<"leave" | "wipe" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    if (busy) return;
+    setError(null);
+    onClose();
+  };
+  const leave = async (wipe: boolean) => {
+    const engine = getSync();
+    if (!engine) return;
+    setBusy(wipe ? "wipe" : "leave");
+    setError(null);
+    try {
+      await engine.leave(wipe);
+      setBusy(null);
+      onClose();
+    } catch (e) {
+      setBusy(null);
+      setError(dutch(toSyncError(e)));
     }
-    let stream: MediaStream | null = null;
-    let raf = 0;
-    let stopped = false;
-    const detector = new BD({ formats: ["qr_code"] });
-    (async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-        if (stopped) return;
-        const v = videoRef.current!;
-        v.srcObject = stream;
-        await v.play();
-        setState("running");
-        const tick = async () => {
-          if (stopped) return;
-          try {
-            const codes = await detector.detect(v);
-            if (codes[0]?.rawValue) return onResult(codes[0].rawValue);
-          } catch {
-            /* keep trying */
-          }
-          raf = requestAnimationFrame(() => void tick());
-        };
-        void tick();
-      } catch {
-        setState("denied");
-      }
-    })();
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-      stream?.getTracks().forEach((t) => t.stop());
-      setState("idle");
-    };
-  }, [open, onResult]);
+  };
   return (
-    <Sheet open={open} onClose={onClose} title="Scan de QR-code">
-      {state === "unsupported" ? (
-        <p className="m-0 text-text2">Deze browser kan niet zelf scannen. Open de camera-app van je telefoon en richt hem op de QR-code: de link opent Orbit en koppelt dit apparaat. Of kies ‘Code invoeren’.</p>
-      ) : state === "denied" ? (
-        <p className="m-0 text-text2">Orbit mag de camera niet gebruiken. Sta cameratoegang toe, of kies ‘Code invoeren’.</p>
-      ) : (
-        <div className="relative rounded-2xl overflow-hidden bg-black aspect-square">
-          <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-          <div className="absolute inset-10 border-2 rounded-2xl pointer-events-none" style={{ borderColor: "var(--accent)" }} aria-hidden="true" />
+    <Sheet open={open} onClose={close} title="Ontkoppelen?">
+      <div className="flex flex-col gap-4">
+        <p className="m-0 font-body text-sm leading-normal text-text2">Dit apparaat stopt met synchroniseren. Je gegevens blijven op dit apparaat staan.</p>
+        <div className="flex flex-col gap-2">
+          <Button variant="secondary" block icon="sign-out" disabled={!!busy} onClick={() => void leave(false)}>
+            {busy === "leave" ? "Bezig…" : "Alleen dit apparaat ontkoppelen"}
+          </Button>
+          <p className="m-0 px-1.5 text-xs leading-normal text-text2">De cloudkopie blijft bestaan en je andere apparaten blijven gekoppeld.</p>
         </div>
-      )}
+        <div className="flex flex-col gap-2">
+          <Button variant="danger" block icon="trash" disabled={!!busy} onClick={() => void leave(true)}>
+            {busy === "wipe" ? "Bezig…" : "Ontkoppelen en cloudkopie wissen"}
+          </Button>
+          <p className="m-0 px-1.5 text-xs leading-normal text-text2">{STATUS_TEXT.wipe} Je andere apparaten synchroniseren daarna niet meer met elkaar.</p>
+        </div>
+        {error ? (
+          <p className="m-0 text-sm text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </Sheet>
   );
 }

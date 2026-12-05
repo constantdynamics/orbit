@@ -4,22 +4,38 @@
 import { dateKey } from "@/domain/dates";
 import { isNative, native, type NativeAction } from "@/native/bridge";
 import { buildSnapshot } from "@/native/snapshot";
+import { loadCreds } from "@/sync/creds";
 import { createSync, type SyncEngine } from "@/sync/engine";
+import { runSelfTest, type SelfTestResult } from "@/sync/selftest";
+import { createTransport } from "@/sync/transport";
 import { actions } from "./actions";
+import { loadDevice, saveDevice } from "./device";
 import { store } from "./instance";
 import { createLocalWriter, KEYS, loadLocal, normalizeDb, write } from "./persist";
 import type { OutboxKey } from "./store";
 
+declare global {
+  interface Window {
+    /** The sync KAT for this runtime (src/sync/selftest.ts); no UI, no data, no network. */
+    orbitSelfTest?: () => Promise<SelfTestResult>;
+  }
+}
+
 let booted = false;
 let sync: SyncEngine | null = null;
 
-export const getSync = () => sync;
+/** The sync engine (null before boot, and during server rendering). */
+export const getSync = (): SyncEngine | null => sync;
 
 export async function boot(): Promise<void> {
   if (booted || typeof window === "undefined") return;
   booted = true;
 
-  let local = loadLocal();
+  window.orbitSelfTest = runSelfTest;
+
+  // Paired (or a damaged pairing record): housekeep keeps content-free tombstones so they can sync (§5.9).
+  const paired = loadCreds(localStorage) !== null;
+  let local = loadLocal({ paired });
   // The Android shell keeps a mirror of the db; use it if the WebView storage was cleared.
   if (local.fresh && isNative()) {
     const json = await native.loadState();
@@ -36,9 +52,20 @@ export async function boot(): Promise<void> {
   const writer = createLocalWriter(isNative() ? (json) => void native.saveState(json) : undefined);
   const persistOutbox = () => write(KEYS.outbox, [...outbox]);
 
-  store.hydrate(local.db, { migration: local.migration });
+  // Device-local settings (onboarded, notify.enabled) never travel and never stamp the synced doc (§5.5).
+  const device = loadDevice(localStorage, KEYS.device, local.db.meta.settings);
+  store.onDevice((d) => saveDevice(localStorage, KEYS.device, d));
+  store.hydrate(local.db, { migration: local.migration, device });
+  if (local.pruned) writer.schedule(local.db, outbox);
 
-  sync = createSync(store, outbox, persistOutbox);
+  sync = createSync({
+    store,
+    outbox,
+    persistOutbox,
+    storage: localStorage,
+    transport: createTransport(),
+    env: { window, document, online: () => navigator.onLine },
+  });
 
   store.onCommit((keys: OutboxKey[], _prev, next) => {
     keys.forEach((k) => outbox.add(k));
