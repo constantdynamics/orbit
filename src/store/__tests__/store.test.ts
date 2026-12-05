@@ -238,6 +238,45 @@ describe("housekeep (§5.9)", () => {
     expect(out.dayPlans["2026-10-01"]).toMatchObject({ purged: true, deletedAt: new Date(now).toISOString() });
     expect(outbox.has("dayPlans/2026-10-01")).toBe(true);
   });
+
+  it("per-day records age by the day they are about, not by updatedAt: a skip planned months ahead survives", () => {
+    const at = (iso: string) => Date.parse(iso);
+    const made = "2026-12-05T10:00:00.000Z"; // planned in December…
+    const meta = { createdAt: made, updatedAt: made, deletedAt: null };
+    const d = emptyCollections();
+    d.exceptions = {
+      skip: { id: "skip", momentId: "m-1", date: "2027-02-20", skip: true, change: null, ...meta },
+      moved: { id: "moved", momentId: "m-1", date: "2026-09-01", skip: false, change: { date: "2027-01-10" }, ...meta },
+      past: { id: "past", momentId: "m-1", date: "2026-11-01", skip: true, change: null, ...meta },
+    } as unknown as Collections["exceptions"];
+    d.prepChecks = {
+      "m-1@2027-02-20": { id: "m-1@2027-02-20", done: ["s"], ...meta },
+      "m-1@2026-09-01": { id: "m-1@2026-09-01", done: ["s"], ...meta }, // moved to 2027-01-10
+    } as unknown as Collections["prepChecks"];
+    d.dayPlans = { "2027-02-20": { id: "2027-02-20", date: "2027-02-20", status: "accepted", items: [], ...meta } } as unknown as Collections["dayPlans"];
+
+    // …and 62 days later, still before most of those days, nothing about the future is purged, paired or not.
+    for (const paired of [false, true]) {
+      const outbox = new Set<string>();
+      const out = housekeep(d, outbox, at("2027-02-05T10:00:00.000Z"), paired);
+      expect(Object.keys(out.exceptions).sort()).toEqual(paired ? ["moved", "past", "skip"] : ["moved", "skip"]);
+      expect(out.exceptions.skip).toEqual(d.exceptions.skip);
+      expect(out.exceptions.moved).toEqual(d.exceptions.moved);
+      if (paired) expect(out.exceptions.past).toMatchObject({ purged: true }); // 2026-11-01 is long gone
+      expect(out.prepChecks).toEqual(d.prepChecks);
+      expect(out.dayPlans).toEqual(d.dayPlans);
+      expect([...outbox]).toEqual(paired ? ["exceptions/past"] : []);
+    }
+    // More than 60 days after the day itself, they go.
+    const outbox = new Set<string>();
+    const out = housekeep(d, outbox, at("2027-04-22T10:00:00.000Z"), false);
+    expect(out.exceptions).toEqual({});
+    expect(out.prepChecks).toEqual({});
+    expect(out.dayPlans).toEqual({});
+    // A record edited recently is kept even when its day is long past.
+    const fresh = housekeep(d, new Set(), at("2026-12-06T10:00:00.000Z"), false);
+    expect(Object.keys(fresh.exceptions)).toContain("past");
+  });
 });
 
 describe("normalizeDb", () => {

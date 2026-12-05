@@ -1,5 +1,6 @@
 // Local persistence: the whole db as one JSON blob (debounced, flushed on
 // pagehide), plus the sync outbox. On first run it migrates the v1 blob.
+import { isDateKey } from "@/domain/dates";
 import { migrateV1, type MigrationReport } from "@/domain/migrate-v1";
 import { emptyCollections, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
 import type { Collections } from "@/domain/types";
@@ -66,8 +67,14 @@ export function normalizeDb(raw: Partial<Collections> | null | undefined): Colle
   return db;
 }
 
+/** End of calendar day `k` (UTC; the 60-day margin makes the zone irrelevant), or null when `k` is no DateKey. */
+const dayEnd = (k: unknown): number | null => (isDateKey(k) ? Date.parse(`${k}T00:00:00.000Z`) + DAY : null);
+
 /**
  * Drop long-dead tombstones (30 days) and old per-day records (60 days), §5.9.
+ * A per-day record is old when the DAY it is about ended more than 60 days ago
+ * (and it was not edited in those 60 days): a skipped or moved occurrence
+ * planned months ahead must survive until well after it happened.
  * Unpaired: they are dropped right away (the outbox means nothing without a
  * space, so it is cleaned too). Paired: they are first replaced by a
  * content-free tombstone {id, createdAt, updatedAt: now, deletedAt, purged}
@@ -103,16 +110,26 @@ export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()
     }
     return out ?? rec;
   };
-  const oldDay = (d: { updatedAt: string }) => now - Date.parse(d.updatedAt) > HISTORY_TTL;
+  /** `days`: the dates the record is about; none usable ⇒ only its age counts. */
+  const oldDay = (d: { updatedAt: string }, days: unknown[]) => {
+    if (!(now - Date.parse(d.updatedAt) > HISTORY_TTL)) return false;
+    const ends = days.map(dayEnd).filter((x): x is number => x !== null);
+    return !ends.length || now - Math.max(...ends) > HISTORY_TTL;
+  };
+  // Where an occurrence was moved to (prep checks are keyed by the ORIGINAL date: `${momentId}@${date}`).
+  const movedTo = new Map<string, unknown>();
+  for (const ex of Object.values(db.exceptions)) {
+    if (ex && ex.change?.date) movedTo.set(`${ex.momentId}@${ex.date}`, ex.change.date);
+  }
   return {
     ...db,
     tasks: prune("tasks", db.tasks),
     lists: prune("lists", db.lists),
     categories: prune("categories", db.categories),
     moments: prune("moments", db.moments),
-    exceptions: prune("exceptions", db.exceptions, oldDay),
-    prepChecks: prune("prepChecks", db.prepChecks, oldDay),
-    dayPlans: prune("dayPlans", db.dayPlans, oldDay),
+    exceptions: prune("exceptions", db.exceptions, (d) => oldDay(d, [d.date, d.change?.date])),
+    prepChecks: prune("prepChecks", db.prepChecks, (d) => oldDay(d, [d.id.slice(d.id.lastIndexOf("@") + 1), movedTo.get(d.id)])),
+    dayPlans: prune("dayPlans", db.dayPlans, (d) => oldDay(d, [d.date ?? d.id])),
     sessions: prune("sessions", db.sessions),
   };
 }
