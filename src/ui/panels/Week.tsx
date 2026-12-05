@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, daysBetween, formatDayMonth, fromMin, isoWeek, startOfWeek } from "@/domain/dates";
+import { DEFAULT_FREE_DAYS, freeDaysBetween } from "@/domain/freedays";
 import type { DateKey, Weekday } from "@/domain/types";
 import { useDb, useNow, useToday } from "@/store/hooks";
 import { occurrencesRange } from "@/store/selectors";
@@ -35,6 +36,8 @@ export function Week({ compact }: { compact?: boolean }) {
   const days = useMemo(() => daysBetween(weekStart, addDays(weekStart, compact || span === "7" ? 6 : 4)), [weekStart, span, compact]);
   const occ = useMemo(() => occurrencesRange(db, weekStart, addDays(weekStart, 6)), [db, weekStart]);
   const { blocks, allDay } = useMemo(() => weekBlocks(db, days, occ), [db, days, occ]);
+  const freeDays = db.meta.settings.freeDays;
+  const free = useMemo(() => freeDaysBetween(days[0], days[days.length - 1], freeDays ?? DEFAULT_FREE_DAYS), [days, freeDays]);
 
   const summary = useMemo(() => {
     const per = new Map<string, { name: string; color: string; min: number; n: number }>();
@@ -81,6 +84,7 @@ export function Week({ compact }: { compact?: boolean }) {
       hourPx={compact ? 34 : 30}
       compact={compact}
       onOpen={setOpenOcc}
+      free={free}
       onEmpty={
         compact
           ? undefined
@@ -146,7 +150,8 @@ export function Week({ compact }: { compact?: boolean }) {
         </div>
       ) : null}
 
-      {blocks.length === 0 && !compact ? (
+      {/* Not in a week with free days: there the fixed week is empty because it is skipped. */}
+      {blocks.length === 0 && !compact && Object.keys(free).length === 0 ? (
         <div className="card flex items-start gap-3.5">
           <span className="bubble w-12 h-12 text-accent" aria-hidden="true">
             <Icon name="calendar-plus" size={24} />

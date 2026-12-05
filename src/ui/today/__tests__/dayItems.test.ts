@@ -121,6 +121,9 @@ describe("buildDayItems", () => {
     expect(by("plan:p2")).toMatchObject({ kind: "break", icon: "coffee", checkLabel: null });
     expect(by("task:mail")).toMatchObject({ endMin: null, meta: "Taak · Privé", color: "#FF8FB8", icon: "house" });
     expect(by("sleep")).toMatchObject({ startMin: 1365, meta: "Slaapplanner · wekker 07:00", checkLabel: null });
+    // An agenda block without icon (Geen icoon, or no category) keeps icon null: no fallback icon.
+    expect(by("occ:werk@2026-12-03").icon).toBeNull();
+    expect(buildDayItems(input({ occToday: [{ ...werk, icon: "briefcase" }] })).find((x) => x.kind === "moment")!.icon).toBe("briefcase");
     // Pauze 10:30 lies inside Werk; Mail 17:15 starts after Werk ends (17:00).
     expect(by("plan:p2").nested).toBe(true);
     expect(by("task:mail").nested).toBe(false);

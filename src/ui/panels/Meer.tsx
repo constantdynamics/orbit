@@ -4,6 +4,7 @@ import { VERSION_LABEL } from "@/lib/version";
 import { useApp, useSettings } from "@/store/hooks";
 import { Icon } from "@/ui/kit";
 import { DataSection } from "@/ui/settings/DataSection";
+import { FreeDaysSection } from "@/ui/settings/FreeDaysSection";
 import { NotifySection } from "@/ui/settings/NotifySection";
 import { SyncSection } from "@/ui/settings/SyncSection";
 import { TabsSection } from "@/ui/settings/TabsSection";
@@ -18,6 +19,7 @@ const SECTION_IDS: Record<string, string> = {
   koppel: "sectie-sync",
   weergave: "sectie-weergave",
   tabbladen: "sectie-tabbladen",
+  "vrije-dagen": "sectie-vrije-dagen",
   meldingen: "sectie-meldingen",
   gegevens: "sectie-gegevens",
 };
@@ -56,6 +58,7 @@ export function Meer({ section }: { section: string | null; query?: URLSearchPar
       <SyncSection koppel={section === "koppel"} />
       <ThemeSection />
       <TabsSection />
+      <FreeDaysSection />
       <NotifySection />
       <DataSection />
       <footer className="meer-footer">

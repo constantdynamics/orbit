@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import type { TabId } from "@/domain/types";
 import { captureKoppelLink } from "@/sync/pairing/link";
+import { captureWeekLink } from "./weekLink";
 
 export type Route = { path: string; tab: TabId; sub: string[]; query: URLSearchParams };
 
@@ -32,6 +33,7 @@ export function parseRoute(hash: string): Route {
 }
 
 if (typeof window !== "undefined") captureKoppelLink(); // #/koppel?c=… → memory + "#/koppel", before the first render
+captureWeekLink(); // #/week?d=… → memory + home tab, before the first render (listens to hashchange itself)
 let current: Route = parseRoute(typeof window === "undefined" ? "" : window.location.hash);
 const listeners = new Set<() => void>();
 

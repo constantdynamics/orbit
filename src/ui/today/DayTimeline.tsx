@@ -142,7 +142,7 @@ export function DayTimeline({
         <div className="flex flex-wrap gap-2">
           {allDay.map((o) => (
             <button key={o.key} type="button" className="chip" onClick={() => onOpenOccurrence(o.key)}>
-              <Icon name={o.icon ?? "calendar-star"} size={16} style={{ color: o.color }} />
+              {o.icon ? <Icon name={o.icon} size={16} style={{ color: o.color }} /> : <Planet color={o.color} size={10} />}
               {o.title}
               <span className="count">hele dag</span>
             </button>
@@ -240,7 +240,7 @@ function TimelineItem({
         style={{ ["--tint" as string]: tint } as CSSProperties}
       >
         <span className="jd-node" aria-hidden="true">
-          <Icon name={r.icon} size={18} />
+          {r.icon ? <Icon name={r.icon} size={18} /> : <Planet color={tint} size={10} />}
         </span>
         {open ? (
           <button type="button" className="jd-main text-left" onClick={open}>

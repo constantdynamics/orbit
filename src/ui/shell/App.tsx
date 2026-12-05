@@ -5,6 +5,7 @@ import { isNative } from "@/native/bridge";
 import { boot } from "@/store/boot";
 import { useHydrated, useSettings, useTimer } from "@/store/hooks";
 import { PanelView } from "@/ui/panels/PanelView";
+import { WeekImportSheet } from "@/ui/settings/WeekImportSheet";
 import { popBack } from "./back";
 import { BottomNav } from "./BottomNav";
 import { MigrationNotice } from "./MigrationNotice";
@@ -15,6 +16,7 @@ import { applyTheme } from "./theme";
 import { TimerDock } from "./TimerDock";
 import { Toasts } from "./Toasts";
 import { useColumns } from "./useColumns";
+import { useWeekLink } from "./weekLink";
 import { Welcome } from "./Welcome";
 
 function BootScreen() {
@@ -34,6 +36,7 @@ export function App() {
   const timer = useTimer();
   const route = useRoute();
   const columns = useColumns();
+  const weekLink = useWeekLink();
   const tabs = visibleTabs(settings.tabs);
   const home = tabs[0].id;
 
@@ -135,7 +138,8 @@ export function App() {
       {showDock ? <TimerDock /> : null}
       <Toasts raised={showDock} />
       <MigrationNotice />
-      <Welcome />
+      {/* A week link (#/week?d=…) goes first; Welcome follows once that sheet is closed. */}
+      {weekLink === null ? <Welcome /> : <WeekImportSheet />}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 import { useMemo, type CSSProperties } from "react";
-import { DEFAULT_MOMENT_COLOR, parseOccurrenceKey } from "@/domain/agenda";
+import { DEFAULT_MOMENT_COLOR, NO_ICON, parseOccurrenceKey } from "@/domain/agenda";
 import { atMin, DAY_SHORT, toMin, weekdayOf } from "@/domain/dates";
+import { freeDayLabel, type FreeDay } from "@/domain/freedays";
 import type { Collections, DateKey, Occurrence } from "@/domain/types";
 import { useSettings } from "@/store/hooks";
 import { cx, Icon } from "@/ui/kit";
@@ -43,7 +44,7 @@ export function weekBlocks(db: Collections, days: DateKey[], occ: Occurrence[]):
     const s = toMin(m.start);
     let e = toMin(m.end);
     if (e <= s) e = 1440;
-    blocks.push({ key: `${m.id}@${ex.date}`, date: ex.date, title: m.title, startMin: s, endMin: e, color: m.color ?? cat?.color ?? DEFAULT_MOMENT_COLOR, icon: m.icon, routine: true, skipped: true, changed: false });
+    blocks.push({ key: `${m.id}@${ex.date}`, date: ex.date, title: m.title, startMin: s, endMin: e, color: m.color ?? cat?.color ?? DEFAULT_MOMENT_COLOR, icon: m.icon === NO_ICON ? null : m.icon, routine: true, skipped: true, changed: false });
   }
   return { blocks, allDay };
 }
@@ -96,6 +97,7 @@ export function WeekGrid({
   compact,
   onOpen,
   onEmpty,
+  free,
 }: {
   days: DateKey[];
   today: DateKey;
@@ -105,6 +107,8 @@ export function WeekGrid({
   compact?: boolean;
   onOpen: (key: string) => void;
   onEmpty?: (date: DateKey, minute: number) => void;
+  /** Free days in view (freeDaysBetween): a quiet "Koningsdag · vrij" tag under the day header. */
+  free?: Record<DateKey, FreeDay>;
 }) {
   const [from, to] = useMemo(() => {
     let a = 7 * 60;
@@ -137,14 +141,27 @@ export function WeekGrid({
   return (
     <div className={cx("wk", compact && "wk-compact", wide && "wk-7")}>
       {/* Day headers */}
-      <div className="wk-head" style={cols}>
+      <div className="wk-head" style={cols} data-free={days.some((d) => free?.[d]) || undefined}>
         <span />
         {days.map((d) => {
           const isToday = d === today;
+          const fd = free?.[d];
+          const label = fd ? freeDayLabel(fd) : null;
           return (
-            <div key={d} className="wk-day" data-today={isToday || undefined} aria-current={isToday ? "date" : undefined}>
+            <div key={d} className="wk-day" data-today={isToday || undefined} data-free={fd ? true : undefined} aria-current={isToday ? "date" : undefined}>
               <span className="wk-dname">{DAY_SHORT[weekdayOf(d)]}</span>
               <span className="wk-dnum tnum">{Number(d.slice(8, 10))}</span>
+              {label ? (
+                // Narrow columns show only "vrij" (the full name stays in the title and for
+                // screen readers); wide columns show the whole label, truncated.
+                <span className="wk-free" title={label}>
+                  <span className="wk-free-long">{label}</span>
+                  <span className="wk-free-short" aria-hidden="true">
+                    vrij
+                  </span>
+                  <span className="wk-free-sr">{label}</span>
+                </span>
+              ) : null}
             </div>
           );
         })}

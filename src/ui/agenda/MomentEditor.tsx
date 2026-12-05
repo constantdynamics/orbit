@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { DEFAULT_MOMENT_COLOR, NO_ICON } from "@/domain/agenda";
 import { DAY_SHORT, todayKey } from "@/domain/dates";
 import { newId } from "@/domain/ids";
 import { CATEGORY_IDS } from "@/domain/seed";
@@ -60,6 +61,9 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const cat = categoryId ? db.categories[categoryId] : null;
+  const liveCat = cat && !cat.deletedAt ? cat : null;
+  // What the block shows: its own icon, else the category icon; NO_ICON = none (a planet dot).
+  const shownIcon = icon === NO_ICON ? null : icon ?? liveCat?.icon ?? null;
   const valid = title.trim() && (kind === "once" ? !!date : weekdays.length > 0) && (allDay || (start && end && start !== end));
 
   const save = () => {
@@ -169,12 +173,24 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
       <details>
         <summary className="me-summary">
           <span className="bubble text-accent" aria-hidden="true">
-            <Icon name={icon ?? cat?.icon ?? "calendar-blank"} size={20} />
+            {shownIcon ? <Icon name={shownIcon} size={20} /> : <Planet color={liveCat?.color ?? DEFAULT_MOMENT_COLOR} size={10} />}
           </span>
-          <span className="flex-1 font-medium">Icoon kiezen</span>
+          <span className="flex-1 font-medium">{icon === NO_ICON ? "Geen icoon" : "Icoon kiezen"}</span>
           <Icon name="caret-down" size={18} className="me-caret text-text2" />
         </summary>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            {liveCat ? (
+              <Chip active={icon === null} onClick={() => setIcon(null)}>
+                <Icon name={liveCat.icon} size={16} />
+                Icoon van {liveCat.name}
+              </Chip>
+            ) : null}
+            <Chip active={icon === NO_ICON || (icon === null && !liveCat)} onClick={() => setIcon(NO_ICON)}>
+              <Planet color={liveCat?.color ?? DEFAULT_MOMENT_COLOR} size={10} />
+              Geen icoon
+            </Chip>
+          </div>
           <IconPicker value={icon} onChange={setIcon} color={cat?.color} />
         </div>
       </details>
