@@ -19,6 +19,9 @@
     <string name="widget_kicker">Wat nu?</string>
     <string name="widget_start">Start</string>
     <string name="widget_stop">Stop</string>
+    <string name="widget_quick_hint">Snel toevoegen…</string>
+    <string name="widget_dial">Dagwijzer</string>
+    <string name="widget_next_up">Volgende</string>
 
     <!-- Snel toevoegen -->
     <string name="quick_add_title">Snel toevoegen</string>

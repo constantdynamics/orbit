@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Progress fill without ProgressBar (recolourable on every API): setImageLevel 0..10000 sets the
+     width, setColorFilter the colour. Round ends; level 0 draws nothing. -->
+<scale xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/pill"
+    android:scaleGravity="start|center_vertical"
+    android:scaleWidth="100%" />
