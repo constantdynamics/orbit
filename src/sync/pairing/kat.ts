@@ -34,13 +34,28 @@ export const PAIR_KAT = {
 
 const hex = (u: Uint8Array) => [...u].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-export type PairCheck = { name: string; ok: boolean };
+export type PairCheck = { name: string; ok: boolean; got: string; want: string };
+
+/** Names of the checks runPairingKat() reports, in order. */
+export const PAIR_CHECK_NAMES = [
+  "pair g",
+  "pair msg_a",
+  "pair msg_b",
+  "pair ISK (A)",
+  "pair ISK (B)",
+  "pair mac_key",
+  "pair tag_b",
+  "pair tag_b verify",
+  "pair box",
+  "pair box open",
+  "pair box wrong lookup",
+] as const;
 
 /** Recompute the pairing KAT in this runtime (BigInt + noble + WebCrypto). Uses only public test values. */
 export async function runPairingKat(): Promise<PairCheck[]> {
   const k = PAIR_KAT;
   const out: PairCheck[] = [];
-  const check = (name: string, got: string, want: string) => out.push({ name, ok: got === want });
+  const check = (name: string, got: string, want: string) => out.push({ name, ok: got === want, got, want });
   const sid = hexToBytes(k.nonceA);
   const L = k.code.slice(0, 3);
   const g = calculateGenerator(prsBytes(k.code.slice(3)), CI, sid);

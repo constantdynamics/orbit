@@ -1,6 +1,7 @@
 // Cross-runtime known-answer test (PROTOCOL §3, §9): recomputes the doc-layer
 // KAT of src/sync/kat.ts with THIS runtime's WebCrypto (Chromium, the Android
-// WebView, Node) and compares it with the pinned values. It catches HMAC
+// WebView, Node) and compares it with the pinned values; then the pairing KAT
+// of src/sync/pairing/kat.ts (CPace, key confirmation, box). It catches HMAC
 // key-length defaults, base64url and AAD/JSON canonicalisation differences.
 //
 // How to run it in a browser (no UI involved):
@@ -17,6 +18,7 @@ import { fromB64u } from "./bytes";
 import { aadFor, open, opaqueKey, seal } from "./codec";
 import { KAT_AUTH, KAT_DOCS, KAT_IV, KAT_MASTER } from "./kat";
 import { cryptoAvailable, forgetKeys, keysFor } from "./keys";
+import { runPairingKat } from "./pairing/kat";
 
 export type SelfTestCheck = { name: string; ok: boolean; got: string; want: string };
 export type SelfTestResult = { ok: boolean; runtime: string; checks: SelfTestCheck[]; error?: string };
@@ -45,6 +47,8 @@ export async function runSelfTest(): Promise<SelfTestResult> {
       check(`${tag} tamper`, tampered.ok ? "ok" : tampered.why, "tag");
     }
     forgetKeys(KAT_MASTER);
+    // Pairing (PROTOCOL §6.2): CPace with BigInt + noble, key confirmation and the box (package S3).
+    checks.push(...(await runPairingKat()));
     return { ok: checks.every((c) => c.ok), runtime, checks };
   } catch (e) {
     return { ok: false, runtime, checks, error: e instanceof Error ? e.name : "error" };

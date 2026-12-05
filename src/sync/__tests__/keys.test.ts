@@ -7,6 +7,7 @@ import { fromB64u } from "../bytes";
 import { aadFor, open, opaqueKey, seal } from "../codec";
 import { KAT_AUTH, KAT_DOCS, KAT_IV, KAT_MASTER } from "../kat";
 import { canonicalSpace, cryptoAvailable, deriveSession, forgetKeys, isMaster, keysFor, newMaster, READER } from "../keys";
+import { PAIR_CHECK_NAMES } from "../pairing/kat";
 import { runSelfTest } from "../selftest";
 import type { CollName } from "@/domain/types";
 import type { AnyDoc } from "@/store/store";
@@ -141,6 +142,7 @@ describe("doc-layer known-answer test (§3)", () => {
       "settings/settings blob",
       "settings/settings open",
       "settings/settings tamper",
+      ...PAIR_CHECK_NAMES,
     ]);
   });
 });

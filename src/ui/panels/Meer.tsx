@@ -22,12 +22,10 @@ const SECTION_IDS: Record<string, string> = {
   gegevens: "sectie-gegevens",
 };
 
-export function Meer({ section, query }: { section: string | null; query: URLSearchParams | null }) {
+/** `#/koppel` (a pairing link; its code was already taken out of the URL by the router) opens the koppel card. */
+export function Meer({ section }: { section: string | null; query?: URLSearchParams | null }) {
   const tabs = useSettings().tabs;
-  const paired = useApp((s) => s.sync.phase !== "off");
-  const s = query?.get("s");
-  const k = query?.get("k");
-  const pair = section === "koppel" && s && k ? { s, k } : null;
+  const paired = useApp((s) => s.sync.paired);
   const elsewhere = SELECTABLE_TABS.filter((t) => !tabs.includes(t));
 
   useEffect(() => {
@@ -55,7 +53,7 @@ export function Meer({ section, query }: { section: string | null; query: URLSea
           </div>
         </nav>
       ) : null}
-      <SyncSection pair={pair} />
+      <SyncSection koppel={section === "koppel"} />
       <ThemeSection />
       <TabsSection />
       <NotifySection />
