@@ -60,7 +60,8 @@ export type NativeSnapshot = {
   /** Epoch ms of the last JS-side timer change (native ignores older states). */
   timerAt: number;
   reminders: Reminder[];
-  lists: { id: string; name: string; icon: string; kind: "tasks" | "shopping" }[];
+  /** `color`: the list's own hex colour, null when it follows the palette accent (quick add then shows the icon). */
+  lists: { id: string; name: string; icon: string; color: string | null; kind: "tasks" | "shopping" }[];
   focusMinutes: number;
   notify: { enabled: boolean; prep: boolean; start: boolean; timer: boolean; morning: boolean };
 };
