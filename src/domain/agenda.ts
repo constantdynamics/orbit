@@ -2,17 +2,30 @@
 // concrete occurrences, and derives prep schedules, reminders, conflicts and
 // free time from them. Pure functions — no clock reads, no I/O.
 import { addDays, at, atMin, daysBetween, diffDays, toMin, weekdayOf } from "./dates";
+import { freeDaysBetween } from "./freedays";
 import type {
-  Category, DateKey, ID, Moment, MomentException, Occurrence, PrepCheck, PrepStep,
+  Category, DateKey, FreeDayPrefs, ID, Moment, MomentException, Occurrence, PrepCheck, PrepStep,
 } from "./types";
 
 export const DEFAULT_MOMENT_COLOR = "#7AA2FF";
+
+/**
+ * Icon value meaning "Geen icoon": the occurrence gets icon null and renderers
+ * show no icon (no fallback to the category icon). A moment with icon null
+ * still falls back to its category icon.
+ */
+export const NO_ICON = "none";
 
 export type AgendaSource = {
   moments: Record<ID, Moment>;
   exceptions: Record<ID, MomentException>;
   categories: Record<ID, Category>;
   prepChecks: Record<ID, PrepCheck>;
+  /**
+   * Optional: passing the whole Collections object fills this. With
+   * settings.freeDays, routine occurrences on a free day are skipped.
+   */
+  meta?: { settings?: { freeDays?: FreeDayPrefs } };
 };
 
 export const occurrenceKey = (momentId: ID, originalDate: DateKey) => `${momentId}@${originalDate}`;
@@ -78,7 +91,7 @@ function buildOccurrence(
     date,
     originalDate,
     title: change?.title ?? m.title,
-    icon: m.icon ?? (cat && !cat.deletedAt ? cat.icon : null),
+    icon: m.icon === NO_ICON ? null : m.icon ?? (cat && !cat.deletedAt ? cat.icon : null),
     color,
     categoryId: m.categoryId,
     allDay: m.allDay,
@@ -97,6 +110,8 @@ function buildOccurrence(
 /**
  * All occurrences whose (final) date lies in [from, to] inclusive, sorted by
  * start (all-day first). Exceptions may move an occurrence into or out of the range.
+ * On a free day (src.meta.settings.freeDays) routine occurrences are skipped,
+ * unless an exception with a change re-planned that occurrence; one-off moments stay.
  */
 export function occurrencesBetween(src: AgendaSource, from: DateKey, to: DateKey): Occurrence[] {
   const exIdx = exceptionIndex(src.exceptions);
@@ -104,6 +119,13 @@ export function occurrencesBetween(src: AgendaSource, from: DateKey, to: DateKey
   const scanFrom = addDays(from, -MOVE_WINDOW_DAYS);
   const scanTo = addDays(to, MOVE_WINDOW_DAYS);
   const scanDays = daysBetween(scanFrom, scanTo);
+  const prefs = src.meta?.settings?.freeDays;
+  let free: Record<DateKey, unknown> | null = null;
+  const isFree = (d: DateKey) => {
+    if (!prefs) return false;
+    free ??= freeDaysBetween(scanFrom, scanTo, prefs);
+    return d in free;
+  };
 
   for (const m of Object.values(src.moments)) {
     if (m.deletedAt) continue;
@@ -118,6 +140,8 @@ export function occurrencesBetween(src: AgendaSource, from: DateKey, to: DateKey
       const ex = exIdx.get(occurrenceKey(m.id, d));
       // Without an exception only dates inside the range can land inside it.
       if (!ex && (d < from || d > to)) continue;
+      // Free day: the fixed week is off, unless the user re-planned this occurrence.
+      if (!ex?.change && isFree(d)) continue;
       const occ = buildOccurrence(m, d, ex, src);
       if (occ && occ.date >= from && occ.date <= to) out.push(occ);
     }

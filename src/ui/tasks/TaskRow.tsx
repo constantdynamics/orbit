@@ -4,41 +4,52 @@ import { durationLabel, overdueLabel, relativeDay } from "@/domain/dates";
 import type { Task, TaskList } from "@/domain/types";
 import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
-import { Check, cx, Icon } from "@/ui/kit";
+import { Check, cx, Icon, Planet } from "@/ui/kit";
 
+/** Swipe distance (px) that completes a task (DECISIONS 15). */
 const SWIPE_DONE = 96;
+/** Priority flag colour (SPEC §5.11, the Afspraak orange; palette-independent). */
+export const FLAG_COLOR = "#FFB648";
 
 export type RowContext = { today: string; showList: boolean; showDue: boolean; lists: Record<string, TaskList> };
 
-function meta(t: Task, ctx: RowContext): { icon?: string; text: string; tone?: "danger" | "accent" }[] {
-  const out: { icon?: string; text: string; tone?: "danger" | "accent" }[] = [];
+type Meta = { key: string; icon?: string; dot?: string; text: string; tone?: "danger" };
+
+function meta(t: Task, ctx: RowContext): Meta[] {
+  const out: Meta[] = [];
   const list = t.listId ? ctx.lists[t.listId] : null;
-  if (ctx.showList && list && !list.deletedAt) out.push({ icon: list.icon, text: list.name });
-  if (!t.doneAt && t.due && t.due < ctx.today) out.push({ icon: "warning-circle", text: overdueLabel(t.due, ctx.today) ?? "te laat", tone: "danger" });
-  else if (ctx.showDue && t.due) out.push({ icon: "calendar-dots", text: relativeDay(t.due, ctx.today) });
-  if (t.dueTime) out.push({ icon: "clock", text: t.dueTime });
-  if (t.estimateMin) out.push({ icon: "hourglass-medium", text: durationLabel(t.estimateMin) });
-  if (t.priority === 1) out.push({ icon: "flag", text: "Hoog", tone: "accent" });
-  if (t.recurrence) out.push({ icon: "repeat", text: "Herhaalt" });
-  if (t.checklist.length) out.push({ icon: "list-checks", text: `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}` });
+  if (ctx.showList && list && !list.deletedAt) out.push({ key: "list", dot: list.color ?? "var(--accent)", text: list.name });
+  if (!t.doneAt && t.due && t.due < ctx.today) out.push({ key: "due", icon: "warning-circle", text: overdueLabel(t.due, ctx.today) ?? "te laat", tone: "danger" });
+  else if (ctx.showDue && t.due) out.push({ key: "due", icon: "calendar-dots", text: relativeDay(t.due, ctx.today) });
+  if (t.dueTime) out.push({ key: "time", icon: "clock", text: t.dueTime });
+  if (t.estimateMin) out.push({ key: "est", icon: "hourglass-medium", text: durationLabel(t.estimateMin) });
+  if (t.recurrence) out.push({ key: "rec", icon: "repeat", text: "Herhaalt" });
+  if (t.checklist.length) out.push({ key: "check", icon: "list-checks", text: `${t.checklist.filter((c) => c.done).length}/${t.checklist.length}` });
   return out;
 }
 
-/** A task row: tap opens it, the circle completes it, swiping right completes it too. */
+/**
+ * A task row (SPEC §5.11): a 22px-radius card with a round check, the title and a meta line.
+ * Tap opens it, the circle completes it, swiping right (96 px) completes it too; while
+ * swiping, the accent layer with "Klaar" shows underneath. The row itself stays opaque.
+ */
 export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowContext; onOpen: (id: string) => void; onSwiped?: () => void }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const bgRef = useRef<HTMLDivElement>(null);
   const g = useRef({ x0: 0, y0: 0, dx: 0, active: false, decided: false, horizontal: false, swiped: false });
   const done = !!task.doneAt;
   const parts = meta(task, ctx);
+  const flag = task.priority === 1 && !done;
 
   const setX = (x: number, animate: boolean) => {
     const el = rowRef.current;
     const bg = bgRef.current;
     if (!el || !bg) return;
-    el.style.transition = animate ? "transform .22s cubic-bezier(.2,.8,.2,1)" : "none";
+    el.style.transition = animate ? "transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s" : "none";
     el.style.transform = x ? `translateX(${x}px)` : "";
+    el.style.boxShadow = x ? "-8px 0 18px var(--shadow)" : "";
     bg.style.opacity = String(Math.min(1, x / SWIPE_DONE));
+    bg.dataset.ready = String(x >= SWIPE_DONE);
   };
 
   const complete = () => {
@@ -47,15 +58,17 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
   };
 
   return (
-    <div className="relative overflow-hidden" style={{ borderRadius: 14 }}>
-      <div ref={bgRef} aria-hidden="true" className="absolute inset-0 flex items-center gap-2 pl-4 font-semibold" style={{ opacity: 0, background: "var(--accent)", color: "var(--on-accent)" }}>
-        <Icon name="check" size={20} color="currentColor" fill={0} />
-        {done ? "Terugzetten" : "Klaar"}
+    <div className="task-row" data-done={done || undefined}>
+      <div ref={bgRef} aria-hidden="true" className="task-swipe" style={{ opacity: 0 }}>
+        <span className="task-swipe-action">
+          <Icon name={done ? "arrow-counter-clockwise" : "check"} size={20} />
+          {done ? "Terugzetten" : "Klaar"}
+        </span>
       </div>
       <div
         ref={rowRef}
-        className="relative flex items-start gap-3 py-3 pr-1 bg-bg"
-        style={{ touchAction: "pan-y", background: "var(--row-bg, var(--bg))" }}
+        className="task-row-body"
+        style={{ touchAction: "pan-y" }}
         onPointerDown={(e) => {
           if (e.pointerType === "mouse" && e.button !== 0) return;
           g.current = { x0: e.clientX, y0: e.clientY, dx: 0, active: true, decided: false, horizontal: false, swiped: false };
@@ -73,17 +86,17 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
           }
           if (!s.horizontal) return;
           s.dx = Math.max(0, dx);
-          setX(Math.min(s.dx, 150) , false);
+          setX(Math.min(s.dx, 150), false);
         }}
         onPointerUp={() => {
           const s = g.current;
           if (s.horizontal) {
             s.swiped = true;
+            setX(0, true);
             if (s.dx >= SWIPE_DONE) {
-              setX(0, true);
               complete();
               onSwiped?.();
-            } else setX(0, true);
+            }
           }
           s.active = false;
         }}
@@ -92,12 +105,10 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
           setX(0, true);
         }}
       >
-        <div className="pt-0.5">
-          <Check checked={done} onToggle={complete} label={done ? `${task.title}: terugzetten` : `${task.title}: afvinken`} />
-        </div>
+        <Check checked={done} onToggle={complete} label={done ? `${task.title}: terugzetten` : `${task.title}: afvinken`} />
         <button
           type="button"
-          className="flex-1 min-w-0 text-left bg-transparent border-0 p-0"
+          className="task-open text-left"
           onClick={(e) => {
             if (g.current.swiped) {
               g.current.swiped = false;
@@ -107,18 +118,19 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
             onOpen(task.id);
           }}
         >
-          <span className={cx("block leading-snug", done && "line-through text-text3")}>{task.title}</span>
+          <span className="task-title">{task.title}</span>
           {parts.length ? (
-            <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[0.8rem] text-text2">
+            <span className="task-meta">
               {parts.map((p) => (
-                <span key={p.text + (p.icon ?? "")} className={cx("inline-flex items-center gap-1", p.tone === "danger" && "text-danger", p.tone === "accent" && "text-accent")}>
-                  {p.icon ? <Icon name={p.icon} size={14} /> : null}
+                <span key={p.key} className={cx("task-meta-item", p.tone === "danger" && "text-danger")}>
+                  {p.dot ? <Planet color={p.dot} size={8} /> : p.icon ? <Icon name={p.icon} size={14} /> : null}
                   {p.text}
                 </span>
               ))}
             </span>
           ) : null}
         </button>
+        {flag ? <Icon name="flag" size={18} color={FLAG_COLOR} label="Hoge prioriteit" className="task-flag" /> : null}
       </div>
     </div>
   );

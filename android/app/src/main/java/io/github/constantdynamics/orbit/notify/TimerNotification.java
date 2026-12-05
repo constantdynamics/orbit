@@ -3,7 +3,7 @@ package io.github.constantdynamics.orbit.notify;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.SystemClock;
 import android.widget.RemoteViews;
@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import io.github.constantdynamics.orbit.Nav;
 import io.github.constantdynamics.orbit.R;
-import io.github.constantdynamics.orbit.core.Colors;
 import io.github.constantdynamics.orbit.core.Fmt;
 import io.github.constantdynamics.orbit.core.Json;
 import io.github.constantdynamics.orbit.core.Theme;
@@ -22,10 +21,11 @@ import java.util.TimeZone;
 import org.json.JSONObject;
 
 /**
- * The live focus-timer notification (DecoratedCustomViewStyle with custom
- * collapsed/expanded RemoteViews: icon, label, count-down Chronometer, status
- * line, progress ring/bar in the palette) and the "Klaar!" alert.
- * Text uses the system notification text appearances, so it reads in light and dark.
+ * The live focus-timer notification in Planetarium style (DecoratedCustomViewStyle with
+ * custom views: a one-line "Focus · 24:13 · label" + 4 dp bar collapsed; a big count-down,
+ * the activity badge and an 8 dp bar with "Klaar om …" expanded) and the "Focus klaar" alert.
+ * Accent a1 (setColor and the bars), the mono planet small icon, line-only action icons.
+ * Text uses the system notification text appearances, so it reads on light and dark shades.
  */
 public final class TimerNotification {
 
@@ -59,8 +59,8 @@ public final class TimerNotification {
             .setContentText(status)
             .setSubText(t.isPaused() ? "Gepauzeerd" : "Focus")
             .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsed(c, t, th, label, status, icon, now))
-            .setCustomBigContentView(expanded(c, t, th, label, status, icon, now));
+            .setCustomContentView(collapsed(c, t, th, label, now))
+            .setCustomBigContentView(expanded(c, t, th, label, icon, now));
 
         if (t.isRunning()) {
             b.addAction(R.drawable.ic_ph_pause, "Pauze", action(c, ActionReceiver.TIMER_PAUSE));
@@ -72,32 +72,53 @@ public final class TimerNotification {
         return b.build();
     }
 
-    private static RemoteViews collapsed(Context c, TimerState t, Theme th, String label, String status, String icon, long now) {
+    /** Collapsed: one line "Focus · 24:13 · label" and a 4 dp bar. */
+    private static RemoteViews collapsed(Context c, TimerState t, Theme th, String label, long now) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.notif_timer_collapsed);
-        rv.setImageViewResource(R.id.n_icon, Icons.res(c, icon));
-        rv.setInt(R.id.n_icon, "setColorFilter", th.accent);
-        bindText(rv, t, label, status, now);
-        rv.setProgressBar(R.id.n_progress, 1000, Math.round(t.progressAt(now) * 1000), false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            rv.setColorStateList(R.id.n_progress, "setProgressTintList", ColorStateList.valueOf(th.accent));
-            rv.setColorStateList(R.id.n_progress, "setProgressBackgroundTintList", ColorStateList.valueOf(Colors.withAlpha(th.accent, 0.25f)));
-        }
-        return rv;
-    }
-
-    private static RemoteViews expanded(Context c, TimerState t, Theme th, String label, String status, String icon, long now) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.notif_timer_expanded);
-        rv.setImageViewBitmap(R.id.n_ring, Graphics.ring(c, t.progressAt(now), th.accent, th.accent2, 64, icon, th.accent));
-        bindText(rv, t, label, status, now);
-        return rv;
-    }
-
-    private static void bindText(RemoteViews rv, TimerState t, String label, String status, long now) {
-        rv.setTextViewText(R.id.n_label, label);
-        rv.setTextViewText(R.id.n_status, status);
-        long remaining = t.remainingAt(now);
-        rv.setChronometer(R.id.n_chrono, SystemClock.elapsedRealtime() + remaining, null, t.isRunning());
+        String prefix = t.isPaused() ? "Gepauzeerd" : "Focus";
+        // Chronometer formats with %s: a literal % in the label must be escaped, or only the time shows.
+        String format = prefix + " · %s · " + label.replace("%", "%%");
+        rv.setChronometer(R.id.n_chrono, SystemClock.elapsedRealtime() + t.remainingAt(now), format, t.isRunning());
         rv.setChronometerCountDown(R.id.n_chrono, true);
+        progress(c, rv, th, t.progressAt(now));
+        return rv;
+    }
+
+    /** Expanded: big count-down + label + badge, then an 8 dp bar and "Klaar om 14:35". */
+    private static RemoteViews expanded(Context c, TimerState t, Theme th, String label, String icon, long now) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.notif_timer_expanded);
+        rv.setImageViewBitmap(R.id.n_badge, Graphics.badge(c, icon, th.accent, th, 48));
+        rv.setTextViewText(R.id.n_label, label);
+        rv.setChronometer(R.id.n_chrono, SystemClock.elapsedRealtime() + t.remainingAt(now), null, t.isRunning());
+        rv.setChronometerCountDown(R.id.n_chrono, true);
+        String status = t.isPaused() || t.remainingAt(now) <= 0
+            ? Fmt.timerStatus(t, now, TimeZone.getDefault())
+            : Fmt.endsAt(t.endsMs, TimeZone.getDefault());
+        rv.setTextViewText(R.id.n_status, status);
+        progress(c, rv, th, t.progressAt(now));
+        return rv;
+    }
+
+    /**
+     * Progress fill in a1 on a faint a1 track. The shade can be light or dark: on Android 12+ the host
+     * picks the colour by night mode when it applies the views; before that we decide from our own
+     * uiMode (the timer re-posts every 15 s, so it follows a switch). On a light shade a1 is darkened.
+     */
+    private static void progress(Context c, RemoteViews rv, Theme th, float fraction) {
+        int level = fraction <= 0f ? 0 : Math.max(300, Math.round(Math.min(1f, fraction) * 10_000));
+        rv.setInt(R.id.n_prog_fill, "setImageLevel", level);
+        rv.setInt(R.id.n_prog_track, "setImageAlpha", 64);
+        int light = th.accentOnLight();
+        int dark = th.accent | 0xFF000000;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            rv.setColorInt(R.id.n_prog_fill, "setColorFilter", light, dark);
+            rv.setColorInt(R.id.n_prog_track, "setColorFilter", light, dark);
+        } else {
+            int night = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            int color = night == Configuration.UI_MODE_NIGHT_YES ? dark : light;
+            rv.setInt(R.id.n_prog_fill, "setColorFilter", color);
+            rv.setInt(R.id.n_prog_track, "setColorFilter", color);
+        }
     }
 
     private static PendingIntent action(Context c, String action) {
@@ -113,7 +134,7 @@ public final class TimerNotification {
         }
     }
 
-    /** High-importance "Klaar!" with sound + vibration and actions "+5 min" / "Klaar". */
+    /** High-importance "Focus klaar" with sound + vibration and actions "+5 min" / "Klaar". */
     public static void showDone(Context c, TimerState last) {
         JSONObject snap = OrbitStore.snapshot(c);
         JSONObject notify = Json.obj(snap, "notify");
@@ -123,10 +144,11 @@ public final class TimerNotification {
         String label = last.label.isEmpty() ? "Focus" : last.label;
         Notification n = new NotificationCompat.Builder(c, Channels.TIMER_DONE)
             .setSmallIcon(R.drawable.ic_stat_orbit)
-            .setLargeIcon(Graphics.badge(c, last.icon == null ? DEFAULT_ICON : last.icon, th.accent, 64))
-            .setContentTitle("Klaar!")
+            .setLargeIcon(Graphics.badge(c, "check-circle", th.accent, th, 48))
+            .setContentTitle("Focus klaar")
             .setContentText(label + " · " + Fmt.duration(last.durationMin) + " gefocust")
             .setColor(th.accent)
+            .setSubText("Focus")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)

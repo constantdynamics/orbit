@@ -185,7 +185,7 @@ export function buildSnapshot(db: Collections, nowMs: number): NativeSnapshot {
     lists: Object.values(lists)
       .filter((l) => !l.deletedAt)
       .sort((a, b) => a.order - b.order)
-      .map((l) => ({ id: l.id, name: l.name, icon: l.icon, kind: l.kind })),
+      .map((l) => ({ id: l.id, name: l.name, icon: l.icon, color: l.color, kind: l.kind })),
     focusMinutes: settings.focusMinutes,
     notify: settings.notify,
   };

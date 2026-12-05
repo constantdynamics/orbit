@@ -2,9 +2,12 @@
 // Hash router. One HTML document serves every screen, which keeps the app
 // robust offline (service worker), on GitHub Pages and inside the Android
 // WebView (Capacitor serves index.html for every extension-less path).
-//   #/vandaag  #/week  #/planning  #/taken/list-werk  #/meer/sync  #/koppel?s=…&k=…
+//   #/vandaag  #/week  #/planning  #/taken/list-werk  #/meer/sync  #/koppel?c=…
+// A pairing link's code is taken out of the URL before the first render (captureKoppelLink).
 import { useSyncExternalStore } from "react";
 import type { TabId } from "@/domain/types";
+import { captureKoppelLink } from "@/sync/pairing/link";
+import { captureWeekLink } from "./weekLink";
 
 export type Route = { path: string; tab: TabId; sub: string[]; query: URLSearchParams };
 
@@ -29,10 +32,13 @@ export function parseRoute(hash: string): Route {
   return { path: `/${[tab, ...sub].join("/")}`, tab, sub, query };
 }
 
+if (typeof window !== "undefined") captureKoppelLink(); // #/koppel?c=… → memory + "#/koppel", before the first render
+captureWeekLink(); // #/week?d=… → memory + home tab, before the first render (listens to hashchange itself)
 let current: Route = parseRoute(typeof window === "undefined" ? "" : window.location.hash);
 const listeners = new Set<() => void>();
 
 function refresh() {
+  captureKoppelLink(); // a koppel link opened while Orbit is already running
   const next = parseRoute(window.location.hash);
   const changed = next.path !== current.path || next.query.toString() !== current.query.toString();
   if (changed) {

@@ -1,25 +1,49 @@
 @import "tailwindcss";
-@import "../ui/kit/kit.css";
+/* Component styles live in the `components` layer, so Tailwind utilities on the same
+   element always win (cascade-layer fix). Each feature package owns one file. */
+@import "../ui/kit/kit.css" layer(components);
+@import "../ui/today/today.css" layer(components);
+@import "../ui/tasks/tasks.css" layer(components);
+@import "../ui/agenda/agenda.css" layer(components);
+@import "../ui/settings/settings.css" layer(components);
 
 /* ---------------------------------------------------------------------------
-   Orbit v2 design tokens. Values are written at runtime by ThemeApplier (and
-   by the inline boot script before first paint) from the chosen base
-   (Ruimte / AMOLED) and palette. Tailwind utilities map onto them:
-   bg-surface, text-text2, border-line, bg-accent, text-on-accent, …
+   Orbit v2 "Planetarium" design tokens. Values are written at runtime by
+   applyTheme() (and by the inline boot script before first paint) from the
+   chosen base (Ruimte / AMOLED zwart) and palette; these are the defaults for a
+   first visit (Ruimte + Aurora). Tailwind utilities map onto them through
+   @theme inline: bg-surface, text-text2, border-line, bg-accent, text-on-accent,
+   bg-accent-soft, border-accent-line, text-accent-ink, font-body, …
+
+   KEEP THIS BLOCK UNLAYERED: `@theme inline { --font-sans: var(--font-sans) }`
+   refers to itself and only works because this unlayered :root wins over the
+   copy Tailwind emits in @layer theme.
 --------------------------------------------------------------------------- */
 :root {
-  --bg: #0B1020;
-  --bg2: #0F1630;
-  --surface: #141B36;
-  --surface2: #1B2445;
-  --line: #26305A;
-  --text: #EEF1FF;
-  --text2: #B4BBDA;
-  --text3: #8790B5;
-  --accent: #9B8CFF;
-  --accent2: #5DE4F0;
+  --bg: #0E0B24;
+  --bg2: rgba(24, 20, 58, 0.55);
+  --surface: #18143A;
+  --surface2: #221D4D;
+  --line: rgba(200, 190, 255, 0.14);
+  --line-strong: rgba(200, 190, 255, 0.26);
+  --nav-bg: rgba(24, 20, 58, 0.92);
+  --shadow: rgba(5, 3, 18, 0.55);
+  --scrim: rgba(4, 3, 14, 0.62);
+  --star-hi: 0.45;
+  --star-lo: 0.29;
+  --text: #F1EFFF;
+  --text2: #B9B3DE;
+  --text3: #918AC0;
+  --accent: #4BE3B0;
+  --accent2: #A78BFA;
+  --accent-ink: #4BE3B0;
   --on-accent: #0A0C14;
   --on-accent2: #0A0C14;
+  --accent-soft: rgba(75, 227, 176, 0.16);
+  --accent-faint: rgba(75, 227, 176, 0.09);
+  --accent-line: rgba(75, 227, 176, 0.4);
+  --accent2-soft: rgba(167, 139, 250, 0.16);
+  --accent2-line: rgba(167, 139, 250, 0.5);
   --danger: #FF6B7A;
   --success: #4BE3B0;
   --warning: #FFB648;
@@ -28,9 +52,29 @@
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
-  --nav-h: 68px;
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Space Grotesk", var(--font-sans);
+  /* Floating bottom nav: 72px pill + 12px offset (phone). */
+  --nav-h: 84px;
+  --font-sans: "Outfit Variable", Outfit, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Outfit Variable", Outfit, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Inter only for long explanatory paragraphs (utility: font-body). */
+  --font-body: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* The star field: a 220×220 tile of 12 crisp dots (no blur, no glow). Stars 0, 3, 6
+     and 9 use --star-hi, the others --star-lo; both come from the base. Resolved here
+     on :root, inherited as the finished list. Use with background-size: 220px 220px
+     (or the .starry class). */
+  --stars:
+    radial-gradient(circle at 18px 24px, rgb(235 230 255 / var(--star-hi)) 0, rgb(235 230 255 / var(--star-hi)) 1.2px, transparent 1.8px),
+    radial-gradient(circle at 64px 140px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1px, transparent 1.6px),
+    radial-gradient(circle at 102px 58px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1.5px, transparent 2.1px),
+    radial-gradient(circle at 150px 182px, rgb(235 230 255 / var(--star-hi)) 0, rgb(235 230 255 / var(--star-hi)) 1px, transparent 1.6px),
+    radial-gradient(circle at 190px 36px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1.2px, transparent 1.8px),
+    radial-gradient(circle at 38px 96px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1px, transparent 1.6px),
+    radial-gradient(circle at 128px 110px, rgb(235 230 255 / var(--star-hi)) 0, rgb(235 230 255 / var(--star-hi)) 1px, transparent 1.6px),
+    radial-gradient(circle at 206px 128px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1.5px, transparent 2.1px),
+    radial-gradient(circle at 84px 200px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1.2px, transparent 1.8px),
+    radial-gradient(circle at 172px 86px, rgb(235 230 255 / var(--star-hi)) 0, rgb(235 230 255 / var(--star-hi)) 1px, transparent 1.6px),
+    radial-gradient(circle at 8px 176px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1px, transparent 1.6px),
+    radial-gradient(circle at 116px 8px, rgb(235 230 255 / var(--star-lo)) 0, rgb(235 230 255 / var(--star-lo)) 1px, transparent 1.6px);
   color-scheme: dark;
 }
 
@@ -40,11 +84,20 @@
   --color-surface: var(--surface);
   --color-surface2: var(--surface2);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-nav-bg: var(--nav-bg);
+  --color-scrim: var(--scrim);
   --color-text: var(--text);
   --color-text2: var(--text2);
   --color-text3: var(--text3);
   --color-accent: var(--accent);
   --color-accent2: var(--accent2);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-faint: var(--accent-faint);
+  --color-accent-line: var(--accent-line);
+  --color-accent2-soft: var(--accent2-soft);
+  --color-accent2-line: var(--accent2-line);
   --color-on-accent: var(--on-accent);
   --color-on-accent2: var(--on-accent2);
   --color-danger: var(--danger);
@@ -52,38 +105,57 @@
   --color-warning: var(--warning);
   --font-sans: var(--font-sans);
   --font-display: var(--font-display);
+  --font-body: var(--font-body);
 }
 
-html {
-  font-size: calc(16px * var(--text-scale));
-  background: var(--bg);
-  -webkit-text-size-adjust: 100%;
-  -webkit-tap-highlight-color: transparent;
+/* App breakpoints (match useColumns): tab: = 2 columns (>= 900px), lap: = 3 columns (>= 1280px). */
+@theme {
+  --breakpoint-tab: 900px;
+  --breakpoint-lap: 1280px;
 }
 
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 0.9375rem;
-  line-height: 1.45;
-  -webkit-font-smoothing: antialiased;
-  overscroll-behavior-y: none;
+@layer base {
+  /* The star field is painted on the root canvas: below every z-index, no extra DOM,
+     covers overscroll. The body stays transparent so it does not hide it. */
+  html {
+    font-size: calc(16px * var(--text-scale));
+    background-color: var(--bg);
+    background-image: var(--stars);
+    background-size: 220px 220px;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+  }
+
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  input::placeholder, textarea::placeholder { color: var(--text3); opacity: 1; }
 }
 
-button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
-::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-input::placeholder, textarea::placeholder { color: var(--text3); opacity: 1; }
-
-.scroll-quiet { scrollbar-width: none; }
-.scroll-quiet::-webkit-scrollbar { display: none; }
-
-/* Duotone icon: layer B = --ic1, layer A = --ic2 (see public/icons.svg). */
-.ic { display: inline-block; flex: none; width: 1.25rem; height: 1.25rem; --ic1: currentColor; --ic2: var(--accent2); }
+/* UNLAYERED on purpose: no utility (e.g. outline-none) may remove the keyboard focus ring.
+   No border-radius here: an unlayered radius would square every focused pill; the
+   outline follows each element's own radius. */
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* Containers focused from script (dialogs, main via the skip link) are not controls. */
+[tabindex="-1"]:focus-visible { outline: none; }
+/* Text fields: a text field matches :focus-visible on every focus (also by tap), so the white
+   ring around their accent border looked rough. Inputs draw the ring ON their border instead:
+   a crisp 2px accent line (the SPEC's focused field), still clearly different from the 1px
+   45% border at rest. Unlayered like the rule above, so no utility can remove it. */
+.input:focus-visible { outline-color: var(--accent); outline-offset: -1px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

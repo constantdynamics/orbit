@@ -5,6 +5,7 @@ import { isNative } from "@/native/bridge";
 import { boot } from "@/store/boot";
 import { useHydrated, useSettings, useTimer } from "@/store/hooks";
 import { PanelView } from "@/ui/panels/PanelView";
+import { WeekImportSheet } from "@/ui/settings/WeekImportSheet";
 import { popBack } from "./back";
 import { BottomNav } from "./BottomNav";
 import { MigrationNotice } from "./MigrationNotice";
@@ -15,6 +16,7 @@ import { applyTheme } from "./theme";
 import { TimerDock } from "./TimerDock";
 import { Toasts } from "./Toasts";
 import { useColumns } from "./useColumns";
+import { useWeekLink } from "./weekLink";
 import { Welcome } from "./Welcome";
 
 function BootScreen() {
@@ -34,6 +36,7 @@ export function App() {
   const timer = useTimer();
   const route = useRoute();
   const columns = useColumns();
+  const weekLink = useWeekLink();
   const tabs = visibleTabs(settings.tabs);
   const home = tabs[0].id;
 
@@ -117,10 +120,11 @@ export function App() {
   if (!hydrated) return <BootScreen />;
 
   const side = companions(route.tab, settings.sidePanel, columns);
-  const showDock = !!timer && route.tab !== "focus" && route.tab !== "vandaag";
+  // Vandaag (main or companion) and Focus show the running timer themselves: no second timer.
+  const showDock = !!timer && route.tab !== "focus" && route.tab !== "vandaag" && !side.includes("vandaag");
   return (
-    <div className="app" data-columns={columns}>
-      <a href="#main" className="sr-only focus:not-sr-only" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
+    <div className="app" data-columns={columns} data-dock={showDock ? "true" : undefined}>
+      <a href="#main" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
         Naar de inhoud
       </a>
       {columns > 1 ? <Sidebar tabs={tabs} active={route.tab} /> : null}
@@ -132,9 +136,10 @@ export function App() {
       </main>
       {columns === 1 ? <BottomNav tabs={tabs} active={route.tab} /> : null}
       {showDock ? <TimerDock /> : null}
-      <Toasts raised={showDock && columns === 1} />
+      <Toasts raised={showDock} />
       <MigrationNotice />
-      <Welcome />
+      {/* A week link (#/week?d=…) goes first; Welcome follows once that sheet is closed. */}
+      {weekLink === null ? <Welcome /> : <WeekImportSheet />}
     </div>
   );
 }

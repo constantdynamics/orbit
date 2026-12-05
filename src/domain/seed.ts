@@ -1,5 +1,6 @@
 // Defaults for a fresh install. Default lists/categories use FIXED ids so two
 // devices that both start fresh merge cleanly when paired (same id ⇒ one doc).
+import { DEFAULT_FREE_DAYS, normalizeFreeDayPrefs } from "./freedays";
 import { CATEGORY_COLORS, DEFAULT_PALETTE } from "./palette";
 import type { Category, Collections, ISODateTime, Settings, SettingsDoc, TaskList, TimerDoc } from "./types";
 
@@ -11,7 +12,8 @@ export const SEED_TIME: ISODateTime = "2000-01-01T00:00:00.000Z";
 export const defaultSettings: Settings = {
   tabs: ["vandaag", "week", "planning", "taken"],
   sidePanel: "auto",
-  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#9B8CFF", "#5DE4F0"], textScale: 1 },
+  // Own colours start as the default palette (Aurora) so switching to them changes nothing at first.
+  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#4BE3B0", "#A78BFA"], textScale: 1 },
   wake: "07:00",
   sleep: "23:00",
   morningPlan: { enabled: true, time: "07:30" },
@@ -20,6 +22,8 @@ export const defaultSettings: Settings = {
   winddown: { enabled: false, remind: false },
   notify: { enabled: false, prep: true, start: true, timer: true, morning: true },
   energy: null,
+  // Feestdagen vrij by default; school holidays off for new installs.
+  freeDays: { ...DEFAULT_FREE_DAYS, periods: [] },
   onboarded: false,
 };
 
@@ -88,6 +92,7 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     morningPlan: { ...d.morningPlan, ...(v.morningPlan ?? {}) },
     winddown: { ...d.winddown, ...(v.winddown ?? {}) },
     notify: { ...d.notify, ...(v.notify ?? {}) },
+    freeDays: normalizeFreeDayPrefs(v.freeDays),
   };
 }
 

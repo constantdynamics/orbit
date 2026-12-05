@@ -1,102 +1,141 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+// "Wat nu?" (SPEC-PLANETARIUM §5.18): the situation chips, the starry hero card with the
+// best next step, and the same card while a focus timer runs. The state (energy, time,
+// skipped steps) lives in useWatNu so Vandaag can share the suggestion with the day clock.
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { durationLabel, hhmmOf } from "@/domain/dates";
-import type { NextStep } from "@/domain/next";
+import type { NextResult, NextStep } from "@/domain/next";
 import type { Energy } from "@/domain/types";
 import { isNative, native } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { useDb, useSettings, useTimer } from "@/store/hooks";
-import { Button, Chip, Icon, IconButton, ProgressBar, Segmented, Sheet } from "@/ui/kit";
+import { Button, Chip, cx, Icon, IconButton, Planet, ProgressBar, Segmented, Sheet } from "@/ui/kit";
 import { navigate } from "@/ui/shell/router";
 import { clock, timerProgress, timerRemainingMs } from "@/ui/shell/timer";
+import { freeLabel } from "./dayItems";
 import { useNextSteps } from "./useToday";
 
 export const ENERGY_LABEL: Record<Energy, string> = { low: "Weinig energie", medium: "Energie normaal", high: "Veel energie" };
 const TIME_CHOICES = [15, 30, 45, 60, 90, 120];
 
-function freeLabel(min: number | null): string {
-  if (min === null) return "Rest van de dag vrij";
-  if (min < 1) return "Nu bezet";
-  return `${durationLabel(min)} vrij`;
-}
+export type WatNuState = {
+  res: NextResult;
+  energy: Energy | null;
+  setEnergy: (e: Energy | null) => void;
+  availableMin: number | null;
+  setAvailableMin: (m: number | null) => void;
+  tuning: boolean;
+  setTuning: (v: boolean) => void;
+  /** Skip the current suggestion ("Volgende"). */
+  next: () => void;
+  /** Clear the skipped list (after changing time or energy). */
+  reset: () => void;
+  /** "45 min vrij", "1 uur beschikbaar", "Nacht · wekker 07:00". */
+  situation: string;
+};
 
-/** The hero card: the best next step, or the running timer. */
-export function WatNu({ nowMs }: { nowMs: number }) {
-  const timer = useTimer();
+/** Shared "Wat nu?" state: the hero card, the situation chips and the day clock read one result. */
+export function useWatNu(nowMs: number): WatNuState {
   const wake = useSettings().wake;
   const [energy, setEnergy] = useState<Energy | null>(null);
   const [availableMin, setAvailableMin] = useState<number | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
   const [tuning, setTuning] = useState(false);
   const res = useNextSteps(nowMs, { energy, availableMin, skip });
-  const step = res.top;
+  const topId = res.top?.id ?? null;
 
   // Skipped everything → start over.
   useEffect(() => {
-    if (!res.top && skip.length) setSkip([]);
-  }, [res.top, skip.length]);
+    if (!topId && skip.length) setSkip([]);
+  }, [topId, skip.length]);
 
-  const next = () => {
-    if (step) setSkip((s) => [...s, step.id]);
+  const next = useCallback(() => {
+    if (topId) setSkip((s) => [...s, topId]);
     native.haptic("tick");
-  };
+  }, [topId]);
+  const reset = useCallback(() => setSkip([]), []);
 
+  const situation =
+    availableMin !== null ? `${durationLabel(availableMin)} beschikbaar` : res.context.night ? `Nacht · wekker ${wake}` : freeLabel(res.context.freeMin);
+  return { res, energy, setEnergy, availableMin, setAvailableMin, tuning, setTuning, next, reset, situation };
+}
+
+/** The two context chips above the dial; both open the "Andere tijd of energie?" sheet. */
+export function SituationChips({ w }: { w: WatNuState }) {
+  return (
+    <div role="group" className="today-chips" aria-label="Je situatie">
+      <Chip icon="clock" aria-haspopup="dialog" onClick={() => w.setTuning(true)}>
+        {w.situation}
+      </Chip>
+      <Chip icon="lightning" aria-haspopup="dialog" onClick={() => w.setTuning(true)}>
+        {ENERGY_LABEL[w.res.context.energy]}
+      </Chip>
+    </div>
+  );
+}
+
+/** The hero card: the best next step, or the running timer (the same card, new content). */
+export function WatNuCard({ w, nowMs }: { w: WatNuState; nowMs: number }) {
+  const timer = useTimer();
   return (
     <>
-      <div className="flex flex-wrap gap-2" aria-label="Je situatie">
-        <Chip icon="clock" onClick={() => setTuning(true)}>
-          {availableMin !== null ? `${durationLabel(availableMin)} beschikbaar` : res.context.night ? `Nacht · wekker ${wake}` : freeLabel(res.context.freeMin)}
-        </Chip>
-        <Chip icon="lightning" onClick={() => setTuning(true)}>
-          {ENERGY_LABEL[res.context.energy]}
-        </Chip>
-      </div>
-
-      {timer ? <RunningTimer nowMs={nowMs} /> : <SuggestionCard step={step} onNext={next} onTune={() => setTuning(true)} hasAlternatives={res.alternatives.length > 0} />}
+      {timer ? (
+        <RunningTimer nowMs={nowMs} />
+      ) : (
+        <SuggestionCard step={w.res.top} onNext={w.next} onTune={() => w.setTuning(true)} hasAlternatives={w.res.alternatives.length > 0} />
+      )}
       {!timer ? <JustFinished nowMs={nowMs} /> : null}
-
-      <Sheet open={tuning} onClose={() => setTuning(false)} title="Andere tijd of energie?">
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <span className="label">Hoeveel tijd heb je?</span>
-            <div className="flex flex-wrap gap-2">
-              <Chip active={availableMin === null} onClick={() => setAvailableMin(null)}>
-                Tot mijn volgende afspraak
-              </Chip>
-              {TIME_CHOICES.map((m) => (
-                <Chip key={m} active={availableMin === m} onClick={() => setAvailableMin(m)}>
-                  {durationLabel(m)}
-                </Chip>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-col gap-2">
-            <span className="label">Hoeveel energie heb je?</span>
-            <Segmented
-              label="Energie"
-              value={energy ?? "auto"}
-              onChange={(v) => setEnergy(v === "auto" ? null : (v as Energy))}
-              options={[
-                { value: "auto", label: "Automatisch" },
-                { value: "low", label: "Weinig" },
-                { value: "medium", label: "Normaal" },
-                { value: "high", label: "Veel" },
-              ]}
-            />
-          </div>
-          <Button
-            variant="primary"
-            block
-            onClick={() => {
-              setSkip([]);
-              setTuning(false);
-            }}
-          >
-            Toon suggestie
-          </Button>
-        </div>
-      </Sheet>
     </>
+  );
+}
+
+/** "Andere tijd of energie?": how much time and energy there is right now. */
+export function TuningSheet({ w }: { w: WatNuState }) {
+  return (
+    <Sheet open={w.tuning} onClose={() => w.setTuning(false)} title="Andere tijd of energie?">
+      <div className="flex flex-col gap-5">
+        <div role="group" aria-labelledby="tune-time" className="flex flex-col gap-2">
+          <span id="tune-time" className="label pl-1.5">
+            Hoeveel tijd heb je?
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <Chip className="tnum" active={w.availableMin === null} onClick={() => w.setAvailableMin(null)}>
+              Tot mijn volgende afspraak
+            </Chip>
+            {TIME_CHOICES.map((m) => (
+              <Chip key={m} className="tnum" active={w.availableMin === m} onClick={() => w.setAvailableMin(m)}>
+                {durationLabel(m)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          <span className="label pl-1.5">Hoeveel energie heb je?</span>
+          <Segmented
+            label="Energie"
+            className="seg-fit"
+            value={w.energy ?? "auto"}
+            onChange={(v) => w.setEnergy(v === "auto" ? null : (v as Energy))}
+            options={[
+              { value: "auto", label: "Automatisch" },
+              { value: "low", label: "Weinig" },
+              { value: "medium", label: "Normaal" },
+              { value: "high", label: "Veel" },
+            ]}
+          />
+        </div>
+        <Button
+          variant="primary"
+          block
+          onClick={() => {
+            w.reset();
+            w.setTuning(false);
+          }}
+        >
+          Toon suggestie
+        </Button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -109,18 +148,31 @@ function stepMeta(step: NextStep, lists: Record<string, { name: string; deletedA
   return parts.join(" · ");
 }
 
+function HeroHead({ icon, children }: { icon: string; children: ReactNode }) {
+  return (
+    <div className="wn-head">
+      <h2 className="wn-label">
+        <Icon name={icon} size={20} className="text-accent" />
+        {children}
+      </h2>
+    </div>
+  );
+}
+
 function SuggestionCard({ step, onNext, onTune, hasAlternatives }: { step: NextStep | null; onNext: () => void; onTune: () => void; hasAlternatives: boolean }) {
   const db = useDb();
   const settings = useSettings();
   if (!step) {
     return (
-      <section className="card" aria-label="Wat nu?">
-        <h2 className="label">
-          <Icon name="sparkle" size={16} className="text-accent" />
-          Wat nu?
-        </h2>
-        <p className="m-0 mt-3 text-lg font-semibold">Niets dringends</p>
-        <p className="m-0 mt-1 text-text2">Je hebt alles bij. Neem even pauze, of kijk vooruit.</p>
+      <section className="card starry wn-card" aria-label="Wat nu?">
+        <HeroHead icon="sparkle">Wat nu?</HeroHead>
+        <div className="wn-titles">
+          <p className="wn-title">Niets dringends</p>
+        </div>
+        <p className="wn-reason">Je hebt alles bij. Neem even pauze, of kijk vooruit.</p>
+        <button type="button" className="btn btn-ghost wn-tune" aria-haspopup="dialog" onClick={onTune}>
+          Andere tijd of energie?
+        </button>
       </section>
     );
   }
@@ -134,7 +186,14 @@ function SuggestionCard({ step, onNext, onTune, hasAlternatives }: { step: NextS
   if (step.kind === "prep" && step.occurrenceKey && step.stepId) {
     const key = step.occurrenceKey;
     const id = step.stepId;
-    primary = { label: "Gedaan", icon: "check", run: () => { native.haptic("success"); actions.togglePrep(key, id); } };
+    primary = {
+      label: "Gedaan",
+      icon: "check",
+      run: () => {
+        native.haptic("success");
+        actions.togglePrep(key, id);
+      },
+    };
   } else if (step.kind === "plan-day") {
     primary = { label: "Plan mijn dag", icon: "sparkle", run: () => actions.proposePlan() };
   } else if (step.kind === "free") {
@@ -144,34 +203,33 @@ function SuggestionCard({ step, onNext, onTune, hasAlternatives }: { step: NextS
   }
 
   return (
-    <section className="card relative overflow-hidden" aria-label="Wat nu?" style={{ paddingTop: 20, paddingBottom: 20 }}>
-      <h2 className="label">
-        <Icon name="sparkle" size={16} className="text-accent" />
-        Wat nu?
-      </h2>
-      <div className="flex items-start gap-3 mt-3">
-        <span className="grid place-items-center w-11 h-11 rounded-2xl bg-surface2 flex-none" style={step.color ? { color: step.color } : { color: "var(--accent)" }}>
-          <Icon name={step.icon} size={24} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="m-0 display text-xl font-semibold leading-snug">{step.title}</p>
-          {meta ? <p className="m-0 mt-0.5 text-sm text-text2 tnum">{meta}</p> : null}
+    <section className="card starry wn-card" aria-label="Wat nu?">
+      <HeroHead icon="sparkle">Wat nu?</HeroHead>
+      <div className="wn-titles">
+        <p className="wn-title">{step.title}</p>
+        {meta ? (
+          <p className="wn-meta tnum">
+            <Planet color={step.color} size={12} />
+            {meta}
+          </p>
+        ) : null}
+      </div>
+      {step.reason ? <p className="wn-reason">{step.reason}</p> : null}
+      {primary || hasAlternatives ? (
+        <div className="wn-actions">
+          {primary ? (
+            <Button variant="primary" icon={primary.icon} onClick={primary.run} className="wn-primary">
+              {primary.label}
+            </Button>
+          ) : null}
+          {hasAlternatives ? (
+            <Button variant="secondary" icon="skip-forward" onClick={onNext} className="wn-secondary">
+              Volgende
+            </Button>
+          ) : null}
         </div>
-      </div>
-      {step.reason ? <p className="m-0 mt-3 text-text2">{step.reason}</p> : null}
-      <div className="flex flex-wrap items-center gap-2 mt-4">
-        {primary ? (
-          <Button variant="primary" icon={primary.icon} onClick={primary.run}>
-            {primary.label}
-          </Button>
-        ) : null}
-        {hasAlternatives ? (
-          <Button variant="secondary" icon="skip-forward" onClick={onNext}>
-            Volgende
-          </Button>
-        ) : null}
-      </div>
-      <button type="button" className="mt-3 bg-transparent border-0 p-0 text-sm text-text2 underline underline-offset-4 decoration-line min-h-11" onClick={onTune}>
+      ) : null}
+      <button type="button" className="btn btn-ghost wn-tune" aria-haspopup="dialog" onClick={onTune}>
         Andere tijd of energie?
       </button>
     </section>
@@ -189,6 +247,9 @@ function RunningTimer({ nowMs }: { nowMs: number }) {
   const running = timer.status === "running";
   const left = timerRemainingMs(timer, nowMs);
   const endsAt = hhmmOf(running ? timer.endsMs : nowMs + left);
+  const progress = timerProgress(timer, nowMs);
+  // Only promise what really happens: Android shows the timer live in its notification;
+  // the web sends one notification at the end when that is allowed.
   const hint = isNative()
     ? settings.notify.enabled && settings.notify.timer
       ? "Loopt ook live in je meldingen"
@@ -197,18 +258,20 @@ function RunningTimer({ nowMs }: { nowMs: number }) {
       ? "Je krijgt een melding als hij klaar is"
       : null;
   return (
-    <section className="card" aria-label="Focus-timer">
-      <h2 className="label">
-        <Icon name="timer" size={16} className="text-accent" />
-        {running ? "Focus" : "Gepauzeerd"}
-      </h2>
-      <p className="m-0 mt-2 font-semibold truncate-2">{timer.label}</p>
-      <p className="m-0 mt-1 display tnum font-semibold" style={{ fontSize: "3rem", lineHeight: 1.05 }} aria-live="off">
+    <section className="card starry wn-card" aria-label="Focus-timer">
+      <HeroHead icon="timer">{running ? "Focus loopt" : "Gepauzeerd"}</HeroHead>
+      <p className="wn-running-title truncate-2">Focus · {timer.label}</p>
+      <p className="wn-clock tnum" aria-live="off">
         {clock(left)}
       </p>
-      <ProgressBar value={timerProgress(timer, nowMs)} label="Voortgang" className="mt-3" />
-      <p className="m-0 mt-2 text-sm text-text2 tnum">{running ? `Klaar om ${endsAt}` : "Staat stil"}</p>
-      <div className="flex flex-wrap gap-2 mt-4">
+      <div className="flex flex-col gap-2">
+        <ProgressBar value={progress} label="Voortgang" />
+        <p className="wn-progress-row tnum">
+          <span>{running ? `Klaar om ${endsAt}` : "Staat stil"}</span>
+          <span>{Math.round(Math.max(0, Math.min(1, progress)) * 100)}%</span>
+        </p>
+      </div>
+      <div className="wn-actions wn-actions-even">
         {running ? (
           <Button variant="primary" icon="pause" onClick={() => actions.pauseTimer()}>
             Pauze
@@ -218,17 +281,26 @@ function RunningTimer({ nowMs }: { nowMs: number }) {
             Doorgaan
           </Button>
         )}
-        <Button variant="secondary" icon="plus" onClick={() => actions.extendTimer(5)}>
+        <Button variant="secondary" icon="stop" onClick={() => actions.stopTimer(false)}>
+          Stop
+        </Button>
+      </div>
+      <div className={cx("wn-actions wn-actions-even", !timer.taskId && "wn-actions-single")}>
+        <Button variant="tonal" size="sm" icon="plus" onClick={() => actions.extendTimer(5)}>
           5 min
         </Button>
         {timer.taskId ? (
-          <Button variant="secondary" icon="check" onClick={() => actions.stopTimer(true, { completeTask: true })}>
+          <Button variant="tonal" size="sm" icon="check" onClick={() => actions.stopTimer(true, { completeTask: true })}>
             Klaar
           </Button>
         ) : null}
-        <IconButton icon="stop" label="Stop" onClick={() => actions.stopTimer(false)} />
       </div>
-      {hint ? <p className="m-0 mt-3 text-xs text-text3">{hint}</p> : null}
+      {hint ? (
+        <p className="wn-hint">
+          <Icon name="notification" size={16} className="text-text2" />
+          {hint}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -250,7 +322,7 @@ function JustFinished({ nowMs }: { nowMs: number }) {
   const task = db.tasks[recent.taskId];
   if (!task || task.deletedAt || task.doneAt) return null;
   return (
-    <section className="card flex items-center gap-3" aria-label="Focus klaar" style={{ background: "var(--surface2)" }}>
+    <section className="card today-finished" aria-label="Focus klaar">
       <Icon name="check-circle" size={24} className="text-accent" />
       <p className="m-0 flex-1 text-sm">
         Focus klaar. <strong className="font-semibold">{task.title}</strong> afvinken?

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 28+: real font weights for the widget text styles (textFontWeight is API 28). Same names as
+     values/styles.xml, so these definitions replace the sans-serif-medium-only versions there. -->
+<resources>
+    <style name="TextAppearance.Orbit.Widget.Strong">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textFontWeight">600</item>
+    </style>
+
+    <style name="TextAppearance.Orbit.Widget.Medium">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textFontWeight">500</item>
+    </style>
+
+    <style name="TextAppearance.Orbit.Widget.Numeral.Strong">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+</resources>

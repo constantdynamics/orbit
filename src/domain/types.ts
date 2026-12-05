@@ -249,6 +249,27 @@ export type ThemePrefs = {
   textScale: 1 | 1.1 | 1.2;
 };
 
+/** School-holiday region (Rijksoverheid indeling). */
+export type SchoolRegion = "noord" | "midden" | "zuid";
+
+/** An own free period (e.g. a vacation), inclusive. Synced as part of Settings. */
+export type FreePeriod = {
+  id: ID;
+  /** May be empty: the day is then labelled "Vrij". */
+  title: string;
+  from: DateKey;
+  to: DateKey;
+};
+
+/** Which days count as free: on a free day the fixed week (routine moments) is skipped. */
+export type FreeDayPrefs = {
+  /** Dutch public holidays ("Feestdagen vrij"). */
+  holidays: boolean;
+  /** School holidays of this region; null = off. */
+  school: SchoolRegion | null;
+  periods: FreePeriod[];
+};
+
 export type Settings = {
   /** Bottom tabs, in order. "meer" is always appended last by the shell. */
   tabs: TabId[];
@@ -272,6 +293,8 @@ export type Settings = {
   };
   /** Last energy the user picked in Nu (null = infer from time of day). */
   energy: Energy | null;
+  /** Vrije dagen: feestdagen, schoolvakanties and own periods skip the fixed week. */
+  freeDays: FreeDayPrefs;
   onboarded: boolean;
 };
 

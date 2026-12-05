@@ -463,8 +463,9 @@ export const actions = {
   },
 
   // ---- Settings ------------------------------------------------------------
+  /** `onboarded` and `notify.enabled` are device-local: they never stamp the synced settings doc. */
   updateSettings(patch: Partial<Settings>) {
-    t((tx) => tx.setSettings(patch));
+    store.updateSettings(patch);
   },
 
   setTheme(patch: Partial<ThemePrefs>) {

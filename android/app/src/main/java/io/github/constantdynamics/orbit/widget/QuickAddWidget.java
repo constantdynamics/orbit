@@ -15,8 +15,10 @@ import java.util.Map;
 import org.json.JSONObject;
 
 /**
- * "Snel toevoegen" (resizable 1×1 … 4×1): "+ Taak toevoegen" and a mic. Both open
- * the floating QuickAddActivity over the home screen; the mic starts listening at once.
+ * "Snel toevoegen" (resizable 1×1 … 4×1), Planetarium: a surface pill with a hairline (no stars),
+ * "+ Snel toevoegen…" and an accent mic. Both open the floating QuickAddActivity over the home
+ * screen; the mic starts listening at once. Sizes: 1×1 tile, a flat pill in short cells, and the
+ * 64 dp pill.
  */
 public class QuickAddWidget extends AppWidgetProvider {
 
@@ -36,31 +38,30 @@ public class QuickAddWidget extends AppWidgetProvider {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Map<SizeF, RemoteViews> sizes = new HashMap<>();
             sizes.put(new SizeF(40f, 40f), small(c, th));
-            sizes.put(new SizeF(180f, 40f), wide(c, th));
+            sizes.put(new SizeF(180f, 40f), pill(c, th, R.layout.widget_quick_flat));
+            sizes.put(new SizeF(180f, 64f), pill(c, th, R.layout.widget_quick));
             rv = new RemoteViews(sizes);
         } else {
-            Bundle o = m.getAppWidgetOptions(id);
-            int minWidth = o == null ? 250 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250);
-            rv = minWidth > 0 && minWidth < 170 ? small(c, th) : wide(c, th);
+            int[] dp = Widgets.sizeDp(m, id, 250, 64);
+            rv = dp[0] < 170 ? small(c, th) : pill(c, th, dp[1] < 64 ? R.layout.widget_quick_flat : R.layout.widget_quick);
         }
-        m.updateAppWidget(id, rv);
+        Widgets.push(m, id, rv);
     }
 
     private static RemoteViews small(Context c, Theme th) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_quick_small);
-        Widgets.background(rv, th);
+        Widgets.background(rv, th, false);
         Widgets.tint(rv, R.id.q_add_bg, th.accent);
         Widgets.tint(rv, R.id.q_add_icon, th.onAccent);
         rv.setOnClickPendingIntent(R.id.q_add, Nav.quickAdd(c, false));
         return rv;
     }
 
-    private static RemoteViews wide(Context c, Theme th) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_quick);
-        Widgets.background(rv, th);
-        Widgets.tint(rv, R.id.q_add_bg, th.surface2);
+    private static RemoteViews pill(Context c, Theme th, int layout) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), layout);
+        Widgets.background(rv, th, false);
         Widgets.tint(rv, R.id.q_add_icon, th.accent);
-        rv.setTextColor(R.id.q_add_text, th.text);
+        rv.setTextColor(R.id.q_add_text, th.text2);
         rv.setOnClickPendingIntent(R.id.q_add, Nav.quickAdd(c, false));
         Widgets.tint(rv, R.id.q_mic_bg, th.accent);
         Widgets.tint(rv, R.id.q_mic_icon, th.onAccent);

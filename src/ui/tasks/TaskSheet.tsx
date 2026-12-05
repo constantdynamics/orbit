@@ -36,18 +36,23 @@ function toRecurrence(c: RecChoice, due: string | null, today: string): Recurren
   }
 }
 
-export function TaskSheet({ taskId, onClose }: { taskId: string | null; onClose: () => void }) {
+/**
+ * Task details. Opening an existing task focuses the sheet content, not the title, so the
+ * phone keyboard stays down; only `creating` (a task that was just made) focuses the title
+ * (DECISIONS 15).
+ */
+export function TaskSheet({ taskId, onClose, creating }: { taskId: string | null; onClose: () => void; creating?: boolean }) {
   const db = useDb();
   const task = taskId ? db.tasks[taskId] : undefined;
   const open = !!task && !task.deletedAt;
   return (
     <Sheet open={open} onClose={onClose} title={task?.doneAt ? "Afgeronde taak" : "Taak"}>
-      {open ? <TaskEditor key={task.id} task={task} onClose={onClose} /> : null}
+      {open ? <TaskEditor key={task.id} task={task} onClose={onClose} creating={!!creating} /> : null}
     </Sheet>
   );
 }
 
-function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
+function TaskEditor({ task, onClose, creating }: { task: Task; onClose: () => void; creating: boolean }) {
   const db = useDb();
   const today = useToday();
   const settings = useSettings();
@@ -77,14 +82,13 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const done = !!task.doneAt;
 
   return (
-    <div className="flex flex-col gap-5" onBlur={commitText}>
-      <div className="flex items-start gap-2">
-        <div className="pt-2.5 pl-1">
-          <Check checked={done} onToggle={() => actions.toggleTask(task.id)} label={done ? "Terugzetten" : "Afvinken"} />
-        </div>
-        <label className="flex-1">
+    <div className="task-editor" onBlur={commitText} tabIndex={-1} data-autofocus={creating ? undefined : ""}>
+      <div className="task-editor-title">
+        <Check checked={done} onToggle={() => actions.toggleTask(task.id)} label={done ? "Terugzetten" : "Afvinken"} />
+        <label className="flex-1 min-w-0">
           <span className="sr-only">Titel</span>
           <textarea
+            data-autofocus={creating ? "" : undefined}
             value={title}
             onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
             rows={1}
@@ -95,7 +99,7 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
       </div>
 
       <section aria-label="Wanneer" className="flex flex-col gap-2">
-        <span className="label">Wanneer</span>
+        <span className="label pl-1.5">Wanneer</span>
         <div className="flex flex-wrap gap-2">
           <Chip active={task.due === today} onClick={() => set({ due: today })} icon="sun-horizon">
             Vandaag
@@ -164,7 +168,7 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
       </div>
 
       <section aria-label="Duur" className="flex flex-col gap-2">
-        <span className="label">Hoe lang duurt het?</span>
+        <span className="label pl-1.5">Hoe lang duurt het?</span>
         <div className="flex flex-wrap gap-2">
           {ESTIMATES.map((m) => (
             <Chip key={m} active={task.estimateMin === m} onClick={() => set({ estimateMin: task.estimateMin === m ? null : m })}>
@@ -175,7 +179,7 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
       </section>
 
       <section aria-label="Checklist" className="flex flex-col gap-1">
-        <span className="label">Checklist</span>
+        <span className="label pl-1.5">Checklist</span>
         {task.checklist.map((c) => (
           <div key={c.id} className="flex items-center gap-3 min-h-11">
             <Check checked={c.done} onToggle={() => actions.toggleChecklistItem(task.id, c.id)} label={c.title} />

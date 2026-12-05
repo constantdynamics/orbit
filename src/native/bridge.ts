@@ -60,7 +60,8 @@ export type NativeSnapshot = {
   /** Epoch ms of the last JS-side timer change (native ignores older states). */
   timerAt: number;
   reminders: Reminder[];
-  lists: { id: string; name: string; icon: string; kind: "tasks" | "shopping" }[];
+  /** `color`: the list's own hex colour, null when it follows the palette accent (quick add then shows the icon). */
+  lists: { id: string; name: string; icon: string; color: string | null; kind: "tasks" | "shopping" }[];
   focusMinutes: number;
   notify: { enabled: boolean; prep: boolean; start: boolean; timer: boolean; morning: boolean };
 };
@@ -95,6 +96,8 @@ interface OrbitNativePlugin {
   listen(options: { prompt: string }): Promise<{ text: string | null }>;
   /** Write text to a cache file and open the Android share sheet for it. */
   shareFile(options: { fileName: string; mimeType: string; text: string; title: string }): Promise<{ ok: boolean }>;
+  /** Keep the screen on while a pairing code is shown (FLAG_KEEP_SCREEN_ON on the activity window). */
+  keepAwake(options: { on: boolean }): Promise<void>;
   addListener(event: "action", fn: (e: { action: string }) => void): Promise<PluginListenerHandle>;
 }
 
@@ -145,6 +148,8 @@ export const native = {
   listen: async (prompt: string) => (await safe(() => Plugin.listen({ prompt }), { text: null })).text,
   shareFile: async (o: { fileName: string; mimeType: string; text: string; title: string }) =>
     (await safe(() => Plugin.shareFile(o), { ok: false })).ok,
+  /** Screen on/off while a pairing code is shown; an older APK without the method just logs a warning. */
+  keepAwake: (on: boolean) => safe(() => Plugin.keepAwake({ on }), undefined),
   onAction(fn: (a: NativeAction) => void): () => void {
     if (!isNative()) return () => {};
     let handle: PluginListenerHandle | null = null;

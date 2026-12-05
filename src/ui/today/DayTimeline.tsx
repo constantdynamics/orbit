@@ -1,172 +1,97 @@
 "use client";
-import { useMemo, useState } from "react";
-import { prepEntries, prepProgress } from "@/domain/agenda";
-import { dateKey, fromMin, hhmmOf, toMin } from "@/domain/dates";
+// "Je dag" (SPEC-PLANETARIUM §5.19): today's blocks, plan items, prep steps and tasks on a
+// dotted spine of 36px nodes, with a "Nu" row. Rows stay interactive (checkbox, open the
+// task or the agenda block); the model comes from dayItems.ts.
+import { useState, type CSSProperties } from "react";
+import { hhmmOf } from "@/domain/dates";
 import { isOpen } from "@/domain/tasks";
 import type { DayPlan, Occurrence } from "@/domain/types";
 import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
-import { useDb, useSettings } from "@/store/hooks";
-import { Button, Check, cx, Icon, IconButton, Tag } from "@/ui/kit";
-
-type Row = {
-  key: string;
-  startMin: number;
-  time: string;
-  title: string;
-  meta: string;
-  icon: string;
-  color: string | null;
-  kind: "moment" | "plan" | "task" | "prep" | "sleep" | "break";
-  past: boolean;
-  current: boolean;
-  done: boolean;
-  open?: () => void;
-  check?: { checked: boolean; toggle: () => void; label: string };
-  planItemId?: string;
-};
+import { useDb } from "@/store/hooks";
+import { Button, Check, cx, Icon, IconButton, Planet } from "@/ui/kit";
+import { type DayItem, minOfDay } from "./dayItems";
 
 export function DayTimeline({
+  items,
   nowMs,
   today,
-  occ2,
   occToday,
   plan,
+  nextKey,
+  nowMeta,
+  compact,
   onOpenTask,
   onOpenOccurrence,
 }: {
+  items: DayItem[];
   nowMs: number;
   today: string;
-  occ2: Occurrence[];
   occToday: Occurrence[];
   plan: DayPlan | null;
+  /** Timeline item the "Wat nu?" suggestion points at (gets the accent ring). */
+  nextKey: string | null;
+  /** Line under "Nu" (the free time). */
+  nowMeta: string | null;
+  /** Laptop / companion column: smaller type, no meta line. */
+  compact?: boolean;
   onOpenTask: (id: string) => void;
   onOpenOccurrence: (key: string) => void;
 }) {
   const db = useDb();
-  const settings = useSettings();
   const [editing, setEditing] = useState(false);
-  const nowMin = Math.floor((nowMs - new Date(nowMs).setHours(0, 0, 0, 0)) / 60_000);
+  const nowMin = minOfDay(nowMs);
   const livePlan = plan && plan.status !== "dismissed" ? plan : null;
-
-  const rows: Row[] = useMemo(() => {
-    const out: Row[] = [];
-    for (const o of occToday) {
-      if (o.allDay) continue;
-      const p = prepProgress(o);
-      const s = toMin(o.start);
-      out.push({
-        key: `occ:${o.key}`,
-        startMin: s,
-        time: `${o.start}–${o.end}`,
-        title: o.title,
-        meta: [o.kind === "routine" ? "Vast" : "Afspraak", p.total ? `voorbereiding ${p.done}/${p.total}` : null, o.changed ? "aangepast" : null].filter(Boolean).join(" · "),
-        icon: o.icon ?? "calendar-blank",
-        color: o.color,
-        kind: "moment",
-        past: o.endMs <= nowMs,
-        current: o.startMs <= nowMs && nowMs < o.endMs,
-        done: false,
-        open: () => onOpenOccurrence(o.key),
-      });
-    }
-    // Preparation steps that fall today (also for tomorrow's blocks).
-    for (const o of occ2) {
-      for (const e of prepEntries(o)) {
-        if (dateKey(new Date(e.atMs)) !== today) continue;
-        const key = o.key;
-        const stepId = e.step.id;
-        out.push({
-          key: `prep:${o.key}:${e.step.id}`,
-          startMin: Math.floor((e.atMs - new Date(e.atMs).setHours(0, 0, 0, 0)) / 60_000),
-          time: hhmmOf(e.atMs),
-          title: e.step.title,
-          meta: `Voorbereiding ${o.title.toLocaleLowerCase("nl")}`,
-          icon: e.step.remind ? "bell-ringing" : "check-circle",
-          color: o.color,
-          kind: "prep",
-          past: e.atMs < nowMs - 30 * 60_000,
-          current: false,
-          done: e.done,
-          check: { checked: e.done, label: `${e.step.title}: ${e.done ? "niet gedaan" : "gedaan"}`, toggle: () => actions.togglePrep(key, stepId) },
-        });
-      }
-    }
-    const planned = new Set<string>();
-    if (livePlan) {
-      for (const it of livePlan.items) {
-        const s = toMin(it.start);
-        const task = it.taskId ? db.tasks[it.taskId] : undefined;
-        if (it.taskId) planned.add(it.taskId);
-        const list = task?.listId ? db.lists[task.listId] : undefined;
-        out.push({
-          key: `plan:${it.id}`,
-          startMin: s,
-          time: `${it.start}–${fromMin(s + it.durationMin)}`,
-          title: it.title,
-          meta: it.kind === "break" ? "Pauze" : it.kind === "focus" ? "Focus" : ["Taak", list && !list.deletedAt ? list.name : null].filter(Boolean).join(" · "),
-          icon: it.kind === "break" ? "coffee" : list && !list.deletedAt ? list.icon : "check-circle",
-          color: null,
-          kind: it.kind === "break" ? "break" : "plan",
-          past: s + it.durationMin <= nowMin,
-          current: s <= nowMin && nowMin < s + it.durationMin,
-          done: !!task?.doneAt,
-          open: task ? () => onOpenTask(task.id) : undefined,
-          check: task && !task.deletedAt ? { checked: !!task.doneAt, label: `${task.title}: ${task.doneAt ? "terugzetten" : "afvinken"}`, toggle: () => actions.toggleTask(task.id) } : undefined,
-          planItemId: it.id,
-        });
-      }
-    }
-    for (const t of Object.values(db.tasks)) {
-      if (!t.dueTime || t.due !== today || t.deletedAt || planned.has(t.id)) continue;
-      if (!isOpen(t) && !(t.doneAt && dateKey(new Date(t.doneAt)) === today)) continue;
-      const list = t.listId ? db.lists[t.listId] : undefined;
-      const s = toMin(t.dueTime);
-      out.push({
-        key: `task:${t.id}`,
-        startMin: s,
-        time: t.dueTime,
-        title: t.title,
-        meta: ["Taak", list && !list.deletedAt ? list.name : null, t.estimateMin ? `${t.estimateMin} min` : null].filter(Boolean).join(" · "),
-        icon: list && !list.deletedAt ? list.icon : "check-circle",
-        color: null,
-        kind: "task",
-        past: s < nowMin - 30,
-        current: false,
-        done: !!t.doneAt,
-        open: () => onOpenTask(t.id),
-        check: { checked: !!t.doneAt, label: `${t.title}: ${t.doneAt ? "terugzetten" : "afvinken"}`, toggle: () => actions.toggleTask(t.id) },
-      });
-    }
-    if (settings.winddown.enabled) {
-      const s = toMin(settings.sleep);
-      out.push({ key: "sleep", startMin: s < toMin(settings.wake) ? s + 1440 : s, time: settings.sleep, title: "Naar bed", meta: `Slaapplanner · wekker ${settings.wake}`, icon: "bed", color: null, kind: "sleep", past: false, current: false, done: false });
-    }
-    return out.sort((a, b) => a.startMin - b.startMin || (a.kind === "moment" ? -1 : 1));
-  }, [occToday, occ2, livePlan, db.tasks, db.lists, settings, today, nowMs, nowMin, onOpenOccurrence, onOpenTask]);
-
   const allDay = occToday.filter((o) => o.allDay);
-  const nowIndex = rows.findIndex((r) => r.startMin > nowMin);
+  const nowIndex = items.findIndex((r) => r.startMin > nowMin);
   const hasTasksToPlan = Object.values(db.tasks).some((t) => isOpen(t) && t.due && t.due <= today);
+  const nowLabel = hhmmOf(nowMs);
+  const accepted = livePlan?.status === "accepted";
+
+  const open = (r: DayItem): (() => void) | undefined => {
+    if (r.kind === "moment" && r.ref.occKey) {
+      const k = r.ref.occKey;
+      return () => onOpenOccurrence(k);
+    }
+    const t = r.ref.taskId ? db.tasks[r.ref.taskId] : undefined;
+    if ((r.kind === "task" || r.kind === "plan") && t && !t.deletedAt) return () => onOpenTask(t.id);
+    return undefined;
+  };
+  const toggle = (r: DayItem): (() => void) | undefined => {
+    if (!r.checkLabel) return undefined;
+    if (r.kind === "prep" && r.ref.occKey && r.ref.stepId) {
+      const k = r.ref.occKey;
+      const s = r.ref.stepId;
+      return () => actions.togglePrep(k, s);
+    }
+    if (r.ref.taskId) {
+      const id = r.ref.taskId;
+      return () => actions.toggleTask(id);
+    }
+    return undefined;
+  };
 
   return (
-    <section aria-labelledby="je-dag" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 min-h-11">
-        <h2 id="je-dag" className="label">
-          <Icon name="path" size={16} />
+    <section aria-labelledby="je-dag" className={cx("today-day", compact && "is-compact")}>
+      <div className="jd-head">
+        <h2 id="je-dag" className="jd-heading">
           Je dag
         </h2>
         {livePlan ? (
-          <Tag icon={livePlan.status === "accepted" ? "check-circle" : "sparkle"} className="text-text" style={{ minHeight: 30 }}>
-            {livePlan.status === "accepted" ? "Goedgekeurd" : "Voorstel"}
-          </Tag>
+          <span className={cx("jd-status", accepted && "is-accepted")}>
+            {accepted ? <Icon name="check-circle" size={16} className="text-accent" /> : <Planet color="var(--accent2)" size={8} />}
+            {accepted ? "Goedgekeurd" : "Voorstel"}
+          </span>
         ) : null}
-        <div className="ml-auto flex items-center gap-1">
+      </div>
+
+      {livePlan || hasTasksToPlan ? (
+        <div className="jd-actions">
           {livePlan?.status === "draft" ? (
             <Button
-              size="sm"
               variant="primary"
               icon="check"
+              className="flex-1"
               onClick={() => {
                 native.haptic("success");
                 actions.acceptPlan(today);
@@ -177,16 +102,22 @@ export function DayTimeline({
             </Button>
           ) : null}
           {livePlan ? (
-            <Button size="sm" variant={editing ? "tonal" : "ghost"} icon="pencil-simple" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>
+            <Button
+              variant={editing ? "tonal" : "secondary"}
+              icon="pencil-simple"
+              aria-pressed={editing}
+              className={livePlan.status === "draft" ? "flex-1" : undefined}
+              onClick={() => setEditing((e) => !e)}
+            >
               {editing ? "Klaar" : "Aanpassen"}
             </Button>
-          ) : hasTasksToPlan ? (
-            <Button size="sm" variant="secondary" icon="sparkle" onClick={() => actions.proposePlan(today)}>
+          ) : (
+            <Button variant="secondary" icon="sparkle" onClick={() => actions.proposePlan(today)}>
               Plan mijn dag
             </Button>
-          ) : null}
+          )}
         </div>
-      </div>
+      ) : null}
 
       {editing && livePlan ? (
         <div className="flex flex-wrap gap-2">
@@ -211,7 +142,7 @@ export function DayTimeline({
         <div className="flex flex-wrap gap-2">
           {allDay.map((o) => (
             <button key={o.key} type="button" className="chip" onClick={() => onOpenOccurrence(o.key)}>
-              <Icon name={o.icon ?? "calendar-star"} size={16} style={{ color: o.color }} />
+              {o.icon ? <Icon name={o.icon} size={16} style={{ color: o.color }} /> : <Planet color={o.color} size={10} />}
               {o.title}
               <span className="count">hele dag</span>
             </button>
@@ -219,69 +150,113 @@ export function DayTimeline({
         </div>
       ) : null}
 
-      {rows.length === 0 ? (
+      {items.length === 0 ? (
         <p className="m-0 text-text2">Nog niets gepland vandaag.</p>
       ) : (
-        <ol className="m-0 p-0 list-none relative">
-          {rows.map((r, i) => (
-            <TimelineItem key={r.key} row={r} showNow={i === nowIndex} nowLabel={hhmmOf(nowMs)} editing={editing} today={today} />
+        <ol className="jd-list">
+          {items.map((r, i) => (
+            <TimelineItem
+              key={r.key}
+              row={r}
+              showNow={i === nowIndex}
+              nowLabel={nowLabel}
+              nowMeta={nowMeta}
+              next={r.key === nextKey}
+              editing={editing}
+              today={today}
+              open={open(r)}
+              toggle={toggle(r)}
+            />
           ))}
-          {nowIndex === -1 ? <NowMarker label={hhmmOf(nowMs)} /> : null}
+          {nowIndex === -1 ? <NowRow label={nowLabel} meta={nowMeta} /> : null}
         </ol>
       )}
     </section>
   );
 }
 
-function NowMarker({ label }: { label: string }) {
+function NowRow({ label, meta }: { label: string; meta: string | null }) {
   return (
-    <li className="flex items-center gap-3 py-1.5" aria-label={`Nu, ${label}`}>
-      <span className="w-14 text-right text-xs font-semibold text-accent2 tnum">{label}</span>
-      <span className="relative flex-none w-3 h-3 rounded-full" style={{ background: "var(--accent2)", boxShadow: "0 0 0 4px color-mix(in srgb, var(--accent2) 25%, transparent)" }} />
-      <span className="flex-1 h-px" style={{ background: "color-mix(in srgb, var(--accent2) 50%, transparent)" }} />
-      <span className="text-xs font-semibold text-accent2">Nu</span>
+    <li className="jd-row jd-now" aria-label={`Nu, ${label}`}>
+      <span className="jd-node" aria-hidden="true">
+        <span className="jd-now-dot" />
+      </span>
+      <div className="jd-main">
+        <span className="jd-time tnum">{label}</span>
+        <span className="jd-title">Nu</span>
+        {meta ? (
+          <span className="jd-meta">
+            <Planet color="var(--accent2)" size={8} />
+            {meta}
+          </span>
+        ) : null}
+      </div>
     </li>
   );
 }
 
-function TimelineItem({ row: r, showNow, nowLabel, editing, today }: { row: Row; showNow: boolean; nowLabel: string; editing: boolean; today: string }) {
-  const tint = r.color ?? "var(--accent)";
+function TimelineItem({
+  row: r,
+  showNow,
+  nowLabel,
+  nowMeta,
+  next,
+  editing,
+  today,
+  open,
+  toggle,
+}: {
+  row: DayItem;
+  showNow: boolean;
+  nowLabel: string;
+  nowMeta: string | null;
+  next: boolean;
+  editing: boolean;
+  today: string;
+  open?: () => void;
+  toggle?: () => void;
+}) {
+  const tint = r.kind === "break" ? "var(--text2)" : (r.color ?? "var(--accent)");
+  const body = (
+    <>
+      <span className="jd-time tnum">{r.time}</span>
+      <span className={cx("jd-title", r.done && "is-done")}>{r.title}</span>
+      <span className="jd-meta">
+        <Planet color={tint} size={8} />
+        {r.current ? `Nu · ${r.meta}` : r.meta}
+      </span>
+    </>
+  );
   return (
     <>
-      {showNow ? <NowMarker label={nowLabel} /> : null}
-      <li className={cx("flex items-stretch gap-3", r.past && !r.current && "opacity-55")}>
-        <span className="w-14 flex-none pt-3 text-right text-xs text-text2 tnum leading-tight whitespace-pre-line">{r.time.replace("–", "\n–")}</span>
-        <span className="relative flex-none w-3 flex justify-center" aria-hidden="true">
-          <span className="absolute top-0 bottom-0 w-px" style={{ background: "color-mix(in srgb, var(--accent) 28%, transparent)" }} />
-          <span className="relative mt-4 w-2.5 h-2.5 rounded-full" style={{ background: r.kind === "moment" ? tint : "var(--surface2)", border: `2px solid ${tint}` }} />
+      {showNow ? <NowRow label={nowLabel} meta={nowMeta} /> : null}
+      <li
+        className="jd-row"
+        data-kind={r.kind}
+        data-nested={r.nested || undefined}
+        data-past={(r.past && !r.current) || undefined}
+        data-current={r.current || undefined}
+        data-next={next || undefined}
+        style={{ ["--tint" as string]: tint } as CSSProperties}
+      >
+        <span className="jd-node" aria-hidden="true">
+          {r.icon ? <Icon name={r.icon} size={18} /> : <Planet color={tint} size={10} />}
         </span>
-        <div
-          className={cx("flex-1 min-w-0 flex items-center gap-3 my-1 px-3 py-2.5 rounded-2xl", r.kind === "moment" && "border")}
-          style={
-            r.kind === "moment"
-              ? { background: `color-mix(in srgb, ${tint} 14%, transparent)`, borderColor: `color-mix(in srgb, ${tint} 35%, transparent)` }
-              : r.current
-                ? { background: "var(--surface)" }
-                : undefined
-          }
-        >
-          {r.check ? (
-            <Check checked={r.check.checked} onToggle={r.check.toggle} label={r.check.label} />
-          ) : (
-            <Icon name={r.icon} size={20} style={{ color: r.kind === "moment" ? tint : undefined }} className={r.kind === "moment" ? undefined : "text-text2"} />
-          )}
-          <button type="button" className="flex-1 min-w-0 text-left bg-transparent border-0 p-0" onClick={r.open} disabled={!r.open}>
-            <span className={cx("block truncate font-medium", r.done && "line-through text-text3")}>{r.title}</span>
-            <span className="block truncate text-xs text-text2">{r.current ? `Nu · ${r.meta}` : r.meta}</span>
+        {open ? (
+          <button type="button" className="jd-main text-left" onClick={open}>
+            {body}
           </button>
-          {editing && r.planItemId ? (
-            <span className="flex items-center -mr-1.5">
-              <IconButton icon="minus" label="15 minuten eerder" onClick={() => actions.shiftPlanItem(today, r.planItemId!, -15)} />
-              <IconButton icon="plus" label="15 minuten later" onClick={() => actions.shiftPlanItem(today, r.planItemId!, 15)} />
-              <IconButton icon="x" label="Uit dagplan halen" onClick={() => actions.removePlanItem(today, r.planItemId!)} />
-            </span>
-          ) : null}
-        </div>
+        ) : (
+          <div className="jd-main">{body}</div>
+        )}
+        {toggle && r.checkLabel ? <Check checked={r.done} onToggle={toggle} label={r.checkLabel} size={24} /> : null}
+        {editing && r.ref.planItemId ? (
+          <span className="jd-edit">
+            <IconButton icon="minus" label="15 minuten eerder" onClick={() => actions.shiftPlanItem(today, r.ref.planItemId!, -15)} />
+            <IconButton icon="plus" label="15 minuten later" onClick={() => actions.shiftPlanItem(today, r.ref.planItemId!, 15)} />
+            <IconButton icon="x" label="Uit dagplan halen" onClick={() => actions.removePlanItem(today, r.ref.planItemId!)} />
+          </span>
+        ) : null}
       </li>
     </>
   );
