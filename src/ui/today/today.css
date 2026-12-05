@@ -1,4 +1,131 @@
 /* Vandaag (package B): DayClock, Wat nu? hero, Je dag timeline.
    Imported by src/app/globals.css into @layer components: Tailwind utilities win over
    these rules, and these rules win over Tailwind preflight. Use the kit tokens
-   (var(--surface), var(--accent-soft), …); no coloured glows (DECISIONS 2). */
+   (var(--surface), var(--accent-soft), …); no coloured glows (DECISIONS 2). Rings are
+   crisp 1.5–2px strokes/borders; the only shadows are the kit's neutral elevation.
+   Prefixes: .today-* (screen), .dc-* (day clock), .wn-* (Wat nu?), .jd-* (Je dag).
+   The laptop variant (>= 900px, useColumns() > 1) also applies in the companion column. */
+
+/* ---- Header ------------------------------------------------------------------ */
+/* "Snel toevoegen": 48px round tonal button (SPEC §5.3). */
+.today-add { width: 48px; height: 48px; align-self: flex-start; }
+.today-panel .panel-head { align-items: flex-start; }
+.today-add-hint { margin: 12px 4px 0; font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.5; color: var(--text3); }
+
+/* Context chips above the dial. */
+.today-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- Day clock (SPEC §6a) ------------------------------------------------------ */
+/* Sized in rem so it follows the text size (17rem = 272px, 11.5rem = 184px). */
+.dayclock { position: relative; width: 17rem; max-width: 100%; margin-inline: auto; }
+.dayclock[data-size="laptop"] { width: 11.5rem; }
+.dayclock svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dc-orbit { fill: none; stroke: var(--line-strong); stroke-width: 1.5; stroke-dasharray: 2 7; }
+.dc-track { fill: none; stroke: var(--surface2); stroke-linecap: round; }
+.dc-elapsed { fill: none; stroke: var(--accent-soft); stroke-linecap: round; }
+.dc-hour { fill: var(--text3); font-family: var(--font-display); font-size: 10px; font-weight: 500; }
+.dc-dot-fill { fill: var(--accent); }
+.dc-dot-a2 .dc-dot-fill { fill: var(--accent2); }
+.dc-dot[data-done] .dc-dot-fill { fill: var(--bg); stroke: var(--accent); stroke-width: 1.5; }
+.dc-dot-a2[data-done] .dc-dot-fill { stroke: var(--accent2); }
+/* The current suggestion: a crisp orbit ring around its dot (no halo). */
+.dc-dot-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+/* Satellite = now: solid accent 2 with a ground-coloured cut-out, a crisp ring and a white core. */
+.dc-sat-ring { fill: none; stroke: var(--accent2); stroke-width: 1.5; }
+.dc-sat-disc { fill: var(--accent2); stroke: var(--bg); stroke-width: 2; }
+.dc-sat-core { fill: #ffffff; }
+
+.dayclock-centre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; pointer-events: none; text-align: center; }
+.dc-now { font-size: 0.8125rem; font-weight: 500; line-height: 1.2; color: var(--text2); }
+.dc-time { font-family: var(--font-display); font-size: 3rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; color: var(--text); }
+.dc-free { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 9.5rem; margin-top: 2px; font-size: 0.9375rem; font-weight: 500; line-height: 1.25; color: var(--text2); }
+.dayclock[data-size="laptop"] .dc-time { font-size: 2.25rem; }
+.dayclock[data-size="laptop"] .dc-free { max-width: 7.5rem; font-size: 0.8125rem; gap: 5px; }
+
+/* ---- Wat nu? hero (SPEC §5.18) --------------------------------------------------- */
+/* Starry card; it tucks 24px into the open bottom of the dial (stack gap 20 → -24). */
+.wn-card { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 14px; padding: 22px 20px 20px; }
+.dayclock + .wn-card { margin-top: -1.5rem; }
+.wn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wn-label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.3; color: var(--text); }
+.wn-titles { display: flex; flex-direction: column; gap: 6px; }
+.wn-title { margin: 0; font-family: var(--font-display); font-size: 1.4375rem; font-weight: 600; line-height: 1.2; text-wrap: pretty; overflow-wrap: anywhere; }
+.wn-meta { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.875rem; font-weight: 500; line-height: 1.3; color: var(--text2); }
+.wn-reason { margin: 0; font-family: var(--font-body); font-size: 0.875rem; line-height: 1.5; color: var(--text2); text-wrap: pretty; }
+.wn-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.wn-actions > .btn { min-width: 0; }
+.wn-primary { flex: 1.3 1 auto; }
+.wn-secondary { flex: 1 1 auto; }
+.wn-actions-even > .btn { flex: 1 1 0; }
+.wn-actions-single > .btn { flex: 0 1 auto; }
+/* Text button in accent ink (SPEC §5.5). */
+.wn-tune { align-self: center; min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--accent-ink); font-size: 0.875rem; font-weight: 500; }
+@media (hover: hover) {
+  .wn-tune:hover { background-color: var(--accent-faint); }
+}
+/* Running state: the same card. */
+.wn-running-title { margin: 0; font-size: 1rem; font-weight: 500; line-height: 1.35; }
+.wn-clock { margin: 0; font-family: var(--font-display); font-size: 4rem; font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+.wn-progress-row { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: 0.875rem; color: var(--text2); }
+.wn-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; font-size: 0.8125rem; line-height: 1.4; color: var(--text3); text-align: center; }
+
+/* "Focus klaar" strip after a timer on a task. */
+.today-finished { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; background-color: var(--surface2); }
+
+/* ---- Je dag (SPEC §5.19) ----------------------------------------------------------- */
+.today-day { display: flex; flex-direction: column; gap: 16px; padding-top: 8px; }
+.jd-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; }
+.jd-heading { margin: 0; font-family: var(--font-display); font-size: 1.375rem; font-weight: 600; line-height: 1.2; color: var(--text); }
+/* Status chip: Voorstel (accent 2 tint + dot) / Goedgekeurd (accent tint + check). */
+.jd-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--accent2-line); background-color: var(--accent2-soft); color: var(--text); font-size: 0.8125rem; font-weight: 600; line-height: 1.2; }
+.jd-status.is-accepted { border-color: var(--accent-line); background-color: var(--accent-soft); }
+.jd-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* The list: 36px nodes on a dotted spine through their centres. */
+.jd-list { position: relative; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.jd-list::before { content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; border-left: 2px dotted var(--accent-line); }
+.jd-row { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.jd-row[data-nested] { padding-left: 22px; }
+.jd-node { position: relative; display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 999px; background-color: var(--surface2); border: 1px solid color-mix(in srgb, var(--tint, var(--accent)) 50%, transparent); color: var(--tint, var(--accent)); }
+.jd-row[data-kind="break"] .jd-node { border-color: var(--line-strong); }
+.jd-row[data-current] .jd-node { border: 2px solid var(--tint, var(--accent)); }
+/* The current suggestion: a 2px accent ring (no glow). */
+.jd-row[data-next] .jd-node { border: 2px solid var(--accent); }
+.jd-row[data-past] .jd-node { opacity: 0.6; }
+.jd-now .jd-node { background-color: color-mix(in srgb, var(--accent2) 18%, var(--bg)); border: 2px solid var(--accent2); }
+.jd-now-dot { width: 12px; height: 12px; border-radius: 999px; background-color: var(--accent2); }
+
+.jd-main { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; gap: 2px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+button.jd-main { cursor: pointer; border-radius: 12px; }
+.jd-time { font-size: 0.8125rem; font-weight: 500; line-height: 1.3; color: var(--text2); }
+.jd-now .jd-time { color: var(--accent2); }
+.jd-title { font-size: 1rem; font-weight: 600; line-height: 1.3; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
+.jd-title.is-done { color: var(--text3); text-decoration: line-through; }
+.jd-row[data-past] .jd-title:not(.is-done) { color: var(--text2); }
+.jd-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.8125rem; line-height: 1.35; color: var(--text2); }
+.jd-row > .check-hit { align-self: center; margin: -4px -6px -4px 0; }
+.jd-edit { display: flex; flex-basis: 100%; gap: 4px; margin-top: -8px; padding-left: 50px; }
+.jd-row[data-nested] .jd-edit { padding-left: 50px; }
+
+/* ---- Ook vandaag ----------------------------------------------------------------- */
+.today-more { display: flex; flex-direction: column; gap: 8px; }
+.today-link { margin-left: auto; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; border-radius: 999px; color: var(--accent-ink); font-size: 0.875rem; font-weight: 500; text-decoration: none; }
+
+/* ---- Laptop and companion column (>= 900px) -------------------------------------- */
+@media (min-width: 900px) {
+  .wn-card { gap: 10px; padding: 18px; }
+  .wn-label { font-size: 0.875rem; }
+  .wn-title { font-size: 1.25rem; line-height: 1.25; }
+  .wn-meta { font-size: 0.8125rem; }
+  .wn-reason { font-size: 0.8125rem; }
+  .wn-actions { gap: 10px; }
+  .wn-card .btn:not(.btn-sm) { min-height: 46px; font-size: 0.9375rem; }
+  .wn-clock { font-size: 3rem; }
+  .jd-heading { font-size: 1.25rem; }
+  .jd-actions { gap: 10px; }
+  .jd-actions .btn { min-height: 46px; padding: 0 0.875rem; font-size: 0.9375rem; }
+  .today-day.is-compact .jd-list { gap: 12px; }
+  .today-day.is-compact .jd-time { font-size: 0.75rem; }
+  .today-day.is-compact .jd-title { font-size: 0.9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .today-day.is-compact .jd-meta { display: none; }
+}
