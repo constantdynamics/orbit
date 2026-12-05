@@ -103,6 +103,29 @@ describe("applyRemote", () => {
     expect((db.meta.settings as AnyDoc).purged).toBeUndefined();
   });
 
+  it("the content-free echo of this device's own too-large deletion keeps the local tombstone (trash content)", () => {
+    const at = "2026-12-02T00:00:00.000Z";
+    const purged = (id: string) => ({ id, createdAt: "2026-12-01T10:00:00.000Z", updatedAt: at, deletedAt: at, purged: true });
+    const store = createStore();
+    const local = emptyCollections();
+    local.tasks = {
+      mine: task("mine", { updatedAt: at, deletedAt: at, notes: "x".repeat(10) }),
+      live: task("live", { updatedAt: at }),
+      gone: purged("gone"),
+    } as never;
+    store.hydrate(local);
+    store.applyRemote([
+      { coll: "tasks", doc: purged("mine") },
+      { coll: "tasks", doc: purged("live") },
+      { coll: "tasks", doc: purged("gone") },
+    ]);
+    const db = store.getState().db;
+    expect(db.tasks.mine).toMatchObject({ deletedAt: at, notes: "xxxxxxxxxx" });
+    expect((db.tasks.mine as AnyDoc).purged).toBeUndefined();
+    expect(db.tasks.live).toBeUndefined(); // a live doc at the same stamp: the deletion wins
+    expect(db.tasks.gone).toBeUndefined(); // already purged locally: dropped
+  });
+
   it("remote settings get this device's local fields overlaid", () => {
     const { store } = fresh();
     store.setDevice({ onboarded: true, notifyEnabled: true });

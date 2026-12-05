@@ -323,6 +323,9 @@ export function createStore() {
         if (doc.purged) {
           if (isMeta(coll)) continue; // singletons are never purged
           if (!local) continue;
+          // The same deletion (exact tie) that this device sent content-free because it was too large: keep the
+          // local tombstone, so the trash still has its content until housekeep purges it.
+          if (local.deletedAt && !local.purged && local.updatedAt === doc.updatedAt) continue;
           tx.own(coll);
           delete (tx.db[coll as DocColl] as Record<string, AnyDoc>)[doc.id];
           changed++;
