@@ -298,3 +298,81 @@ Also checked by hand:
 - 17 × 64 KiB ⇒ 400 `OR413`.
 - A function with `statement_timeout=15s` sleeping 4 s ⇒ 200; one with 1 s sleeping 2 s ⇒ 500 `57014`.
 - A function without a grant ⇒ 401 `42501`.
+
+## Integration test (client against the real SQL, local only)
+
+`src/sync/__tests__/backend.it.test.ts` drives the real client stack against this schema:
+- the rpc transport (`createRpcClient`, through the shim above);
+- real WebCrypto and CPace;
+- the real sync engine (`createSync`) and the pairing machines (`createInitiator`/`createResponder` over
+  `createRelay`).
+
+Every device has its own `MemoryStorage`, store and outbox. The suite is skipped unless `ORBIT_IT_URL` is set, and it
+refuses any URL that is not loopback. It also talks to the database directly with `psql` (`ORBIT_IT_DB`, same `PG*`
+env as above):
+- to corrupt a row;
+- to shift `expires_at`;
+- to lower `orbit2.limits` (restored in `finally`);
+- to scan for plaintext.
+
+Its `beforeAll` empties `orbit2.counters`, so the rate limits start from zero. **Run it only on a throwaway database.**
+
+```sh
+export PATH=/opt/node24/bin:$PATH
+supabase/tests/setup-orbit2-it-db.sh                                 # orbit_it, dropped and recreated (ORBIT_IT_DB)
+node scripts/dev/rpc-shim.mjs --db orbit_it --port 8790 &
+ORBIT_IT_URL=http://127.0.0.1:8790 ORBIT_IT_DB=orbit_it npx vitest run src/sync/__tests__/backend.it.test.ts
+```
+
+Sections (22 tests, about 27 s on a fresh database):
+- **a.** create space, then pair by typed code.
+  - Preview counts and list names.
+  - Convergence: A's settings are kept, and B's own task arrives on A.
+  - `onboarded` stays device-local.
+- **b.**
+  - Edits both ways, and delete/tombstone.
+  - LWW `stale`, which triggers a full pull.
+  - `tooLarge`: the content-free deletion keeps the local trash copy.
+  - Clock skew with device C (+3 min `ok`, +10 min `clock`).
+  - A year-0000 timestamp is re-stamped.
+  - A row corrupted with psql is skipped, then repaired by P2.
+- **c.**
+  - An unpaired initiator creates the space.
+  - Wrong PRS: `rejected`, then a new code.
+  - Lost join/deliver/fetch responses are retried idempotently.
+  - L typo: only a peek, and the row stays open.
+  - Supersede.
+  - Expiry and purge, by shifting `expires_at`.
+  - The responder sees `code-gone` once the server expires the code.
+- **f.** Volume and concurrency.
+  - 1200 docs: at least 7 push batches of at most 512 KB, and byte-capped pull pages with contiguous revs.
+  - Concurrent pushes from two devices while a third polls.
+- **g.**
+  - Quota.
+  - The `create_space` and `pair_open` rate limits.
+  - Error classification: `OR413`, `22P02`, `22023`, `PGRST202`, `28000`.
+- **e.**
+  - No plaintext in `orbit2.*`: titles, notes, settings fragments, master keys and auth keys, raw and in
+    base64/base64url.
+  - Blob format.
+  - `doc_count`/`bytes` invariants.
+- **d.**
+  - Rotate: the old credentials get `auth`, and re-pairing works.
+  - `leave(wipe)` deletes the space, docs and pairings, and keeps local data.
+
+Cross-runtime KAT: run `window.orbitSelfTest()` in Chromium (Playwright) against a static build and save the result
+as JSON. Then:
+
+```sh
+ORBIT_BROWSER_SELFTEST=/path/to/result.json npx vitest run src/sync/__tests__/selftest.it.test.ts
+```
+
+This compares every check (name, value, verdict) with the Node run.
+
+Results on 2026-12-05 (Postgres 16, ICU en-US):
+- IT: 22/22 passed on a database freshly made by `setup-orbit2-it-db.sh`.
+- Browser self-test (HeadlessChrome, `PAGES_BASE_PATH=/orbit` build): `ok`, 22 checks, all equal to Node.
+- Two and three Playwright contexts also paired through the real UI against a shim-pointed build:
+  - typed code, and the `#/koppel?c=` link;
+  - 0 page errors;
+  - the UI titles had 0 plaintext hits in the SQL.
