@@ -85,6 +85,9 @@ begin
   assert (select bytes from orbit2.totals) = (select coalesce(sum(bytes), 0) from orbit2.spaces),
     format('totals %s <> sum(spaces.bytes) %s', (select bytes from orbit2.totals),
            (select coalesce(sum(bytes), 0) from orbit2.spaces));
+  assert (select docs from orbit2.totals) = (select coalesce(sum(doc_count), 0) from orbit2.spaces),
+    format('totals.docs %s <> sum(spaces.doc_count) %s', (select docs from orbit2.totals),
+           (select coalesce(sum(doc_count), 0) from orbit2.spaces));
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -370,6 +373,7 @@ end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 6. Quotas: per-space docs/bytes and global bytes (item result "quota"; updates that do not grow are allowed)
+--    6a counts blob characters only (doc_overhead_bytes = 0); 6b adds the per-doc storage charge.
 -- ---------------------------------------------------------------------------------------------------------------
 do $$
 declare
@@ -378,6 +382,7 @@ declare
   r jsonb; tot bigint; v_bytes bigint;
 begin
   perform t.reset();
+  update orbit2.limits set value = 0 where name = 'doc_overhead_bytes';
   -- documents per space
   update orbit2.limits set value = 3 where name = 'space_max_docs';
   r := public.orbit2_push(s, a, jsonb_build_array(
@@ -428,7 +433,75 @@ begin
   assert r = jsonb_build_object('docs', 2, 'bytes', 50, 'rev', 3), 'check reflects quota state: ' || r::text;
   perform t.reset();
   perform t.invariants();
-  raise notice 'PASS: 6 quotas (docs, space bytes, global bytes)';
+  raise notice 'PASS: 6a quotas (docs, space bytes, global bytes)';
+end $$;
+
+-- 6b. Storage, not blob text: every stored doc is charged doc_overhead_bytes on top of its blob, and the default caps
+--     stay far below the shared free-plan database (a full database makes the WHOLE Supabase project read-only).
+do $$
+declare
+  s uuid := t.space(81); a text := t.auth(81);
+  s2 uuid := t.space(82); a2 text := t.auth(82);
+  s3 uuid;
+  v_ovh bigint; r jsonb; tot bigint; tdocs bigint; size0 bigint; grown bigint; charged bigint; i int;
+begin
+  perform t.reset();
+  v_ovh := orbit2.lim('doc_overhead_bytes');
+  assert v_ovh >= 300, 'a stored row costs about 265 bytes besides its blob: ' || v_ovh;
+  assert orbit2.lim('space_max_docs') <= 20000, 'docs per space';
+  assert orbit2.lim('space_max_bytes') <= 16 * 1048576, 'storage per space';
+  assert orbit2.lim('total_max_bytes') <= 128 * 1048576, 'storage over all spaces (shared 500 MB database)';
+  assert orbit2.lim('space_max_bytes') * 8 <= orbit2.lim('total_max_bytes'), 'one space is at most 1/8 of the total';
+
+  -- per space: three 3-character docs fill a cap of 3 * (3 + overhead); a fourth tiny doc is refused
+  update orbit2.limits set value = 3 * (3 + v_ovh) where name = 'space_max_bytes';
+  r := public.orbit2_push(s, a, jsonb_build_array(
+         t.doc(t.k(1), t.ts(), '1.A'), t.doc(t.k(2), t.ts(), '1.A'),
+         t.doc(t.k(3), t.ts(), '1.A'), t.doc(t.k(4), t.ts(), '1.A')))::jsonb;
+  assert r -> 'results' = '["ok","ok","ok","quota"]', 'per-space storage cap: ' || r::text;
+  -- growth also counts the overhead of the stored docs: growing by one character is refused, same size is fine
+  r := public.orbit2_push(s, a, jsonb_build_array(t.doc(t.k(1), t.ts(interval '1 second'), '1.AB')))::jsonb;
+  assert r -> 'results' = '["quota"]', 'growth at the storage cap: ' || r::text;
+  r := public.orbit2_push(s, a, jsonb_build_array(t.doc(t.k(1), t.ts(interval '1 second'), '1.B')))::jsonb;
+  assert r -> 'results' = '["ok"]', 'same-size update at the storage cap: ' || r::text;
+  perform t.reset();
+
+  -- over all spaces: totals count documents too
+  tot := (select bytes from orbit2.totals);
+  tdocs := (select docs from orbit2.totals);
+  update orbit2.limits set value = tot + tdocs * v_ovh + 2 * (3 + v_ovh) where name = 'total_max_bytes';
+  r := public.orbit2_push(s2, a2, jsonb_build_array(
+         t.doc(t.k(1), t.ts(), '1.A'), t.doc(t.k(2), t.ts(), '1.A'), t.doc(t.k(3), t.ts(), '1.A')))::jsonb;
+  assert r -> 'results' = '["ok","ok","quota"]', 'global storage cap: ' || r::text;
+  assert (select docs from orbit2.totals) = tdocs + 2, 'totals.docs follows inserts';
+  -- check keeps reporting blob characters
+  assert public.orbit2_check(s2, a2)::jsonb = '{"docs":2,"bytes":6,"rev":2}', 'check: blob characters';
+  perform t.reset();
+
+  -- the charge covers what small rows really take on disk (heap + primary key + (space_id, rev) index)
+  s3 := t.space(83);
+  size0 := pg_total_relation_size('orbit2.docs');
+  for i in 0 .. 7 loop
+    r := public.orbit2_push(s3, t.auth(83), (select jsonb_agg(t.doc(t.k(100000 + i * 500 + g), t.ts(), '1.A'))
+                                               from generate_series(1, 500) g))::jsonb;
+    assert r ->> 'rev' = ((i + 1) * 500)::text, 'bulk push: ' || left(r::text, 80);
+  end loop;
+  grown := pg_total_relation_size('orbit2.docs') - size0;
+  charged := (select storage from orbit2.admin_spaces(1000) where space = s3);
+  assert charged = 4000 * (3 + v_ovh), 'admin_spaces storage: ' || charged;
+  assert charged >= grown, format('charged %s < %s bytes on disk for 4000 tiny rows', charged, grown);
+
+  -- operator tools: the biggest space first; deleting keeps totals exact
+  assert (select space from orbit2.admin_spaces(1)) = s3, 'admin_spaces orders by storage';
+  tot := (select bytes from orbit2.totals);
+  tdocs := (select docs from orbit2.totals);
+  r := orbit2.admin_delete_space(s3)::jsonb;
+  assert r = '{"deleted":true,"docs":4000,"bytes":12000}'::jsonb, 'admin_delete_space: ' || r::text;
+  assert (select bytes from orbit2.totals) = tot - 12000 and (select docs from orbit2.totals) = tdocs - 4000;
+  assert orbit2.admin_delete_space(s3)::jsonb = '{"deleted":false}'::jsonb, 'delete twice';
+  assert t.err(format('select public.orbit2_check(%L, %L)', s3, t.auth(83))) = '28000', 'deleted space is gone';
+  perform t.invariants();
+  raise notice 'PASS: 6b storage quotas (row overhead, safe defaults, operator tools)';
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -962,7 +1035,7 @@ declare
 begin
   perform t.reset();
   delete from orbit2.spaces where true;
-  update orbit2.totals set bytes = 0 where id = 1;
+  update orbit2.totals set bytes = 0, docs = 0 where id = 1;
   empty_old := t.space(61); empty_new := t.space(62); stale := t.space(63); busy_old := t.space(64);
   perform public.orbit2_push(stale, t.auth(63), jsonb_build_array(t.doc(t.k(1), t.ts(), t.blob(77))));
   perform public.orbit2_push(busy_old, t.auth(64), jsonb_build_array(t.doc(t.k(1), t.ts(), t.blob(10))));

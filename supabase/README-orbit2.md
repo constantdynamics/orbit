@@ -71,13 +71,14 @@ Timestamps are compared with `COLLATE "C"` (byte order), so the database collati
   - `clock`: `updated_at > now() + 5 minutes`;
   - `ok`: inserted, updated, or the stored copy has the same `updated_at` (no-op; the stored blob stays);
   - `stale`: the stored copy has a strictly newer `updated_at` (`COLLATE "C"`);
-  - `quota`: an insert would exceed 200 000 docs or 100 MiB for the space, or 400 MiB in total; or an update would
-    grow the stored bytes past one of the byte caps. Updates that do not grow are always allowed.
+  - `quota`: an insert would exceed 20 000 docs or 16 MiB of storage for the space, or 128 MiB of storage in total;
+    or an update would grow the storage past one of the storage caps. Updates that do not grow are always allowed.
+    Storage = blob characters + docs × `doc_overhead_bytes` (320), so tiny docs cannot slip past the caps.
 - Applied items (inserted or updated rows) get revs `base+1, base+2, …` in input order. No-ops and rejected items
   take no rev, so revs have no gaps. The returned `rev` is the space's rev after the call, which is the highest rev
   in the space. Duplicate keys inside one batch are processed sequentially.
-- Maintains `spaces.doc_count`, `spaces.bytes` (sum of `length(blob)`) and `totals.bytes`. Always updates
-  `last_seen_at`.
+- Maintains `spaces.doc_count`, `spaces.bytes` (sum of `length(blob)`), `totals.bytes` and `totals.docs`. Always
+  updates `last_seen_at`.
 
 `orbit2_pull(p_space uuid, p_auth text, p_since bigint, p_limit int default 500) → {"docs": [{"k", "updated_at", "blob", "rev"}], "rev": int, "more": bool}`
 - `p_since` null or negative ⇒ `22023`. `p_limit` null ⇒ 500, clamped to 1..500.
@@ -152,14 +153,23 @@ call rolls back its own increment, so a counter stops at its cap. Per-IP limitin
 | `pair_open_per_hour`     | 60           | `orbit2_pair_open`, all callers |
 | `pair_lookup_per_10min`  | 300          | `orbit2_pair_peek` + `orbit2_pair_join` together |
 | `active_pairings`        | 100          | rows in open/joined/delivered that have not expired, all spaces |
-| `space_max_docs`         | 200 000      | documents per space |
-| `space_max_bytes`        | 104 857 600  | blob characters per space (100 MiB) |
-| `total_max_bytes`        | 419 430 400  | blob characters over all spaces (400 MiB) |
+| `space_max_docs`         | 20 000       | documents per space |
+| `space_max_bytes`        | 16 777 216   | storage per space (16 MiB) |
+| `total_max_bytes`        | 134 217 728  | storage over all spaces (128 MiB) |
+| `doc_overhead_bytes`     | 320          | storage charged per stored doc on top of its blob characters |
 | `push_max_items`         | 500          | items per push |
 | `push_max_bytes`         | 1 048 576    | `octet_length(p_docs::text)` per push |
 | `pull_max_rows`          | 500          | upper clamp of `p_limit` |
 | `pull_max_bytes`         | 1 048 576    | blob characters per pull page (at least one row) |
 | `cleanup_max_rows`       | 100          | spaces removed per `create_space` call |
+
+Storage limits deviate from PROTOCOL §4 (200 000 docs, 100 MB per space, 400 MB in total, blob characters only).
+The project is a shared FREE-plan database (500 MB, other apps live in it); once it is full, Supabase makes the WHOLE
+project read-only. A stored row takes about 235-265 bytes on disk besides its blob (heap tuple, primary key and
+`(space_id, rev)` index entries, measured on PG16), and large blobs about 1.05× their length. Counting blob characters
+only let an anonymous caller fill the database with tiny docs. The storage caps are far below the headroom and one
+space can hold at most 1/8 of the total. A legitimate space stays well under them: the whole local db is one
+localStorage value of a few MB.
 
 Fixed in code: clock skew 5 minutes, blob ≤ 65 536 chars, box ≤ 512 chars, pairing lifetime 10 minutes plus the
 3-minute extension capped at 15 minutes, purge 5 minutes after expiry, 50 lookup tries.
@@ -172,6 +182,18 @@ Concurrency notes:
   spaces can therefore overshoot the global cap by at most their own batches. The per-space caps are exact.
 - The active-pairing cap check runs after the `pair_open` rate-limit upsert, which serialises concurrent opens
   within a window.
+
+## Operator playbook (abuse)
+
+Everything here runs in the Supabase SQL editor (role `postgres`); API roles cannot execute these functions.
+
+- **Global storage full** (every device's push of a new doc answers `quota`, "De cloudopslag van deze koppeling is
+  vol."): list the spaces that use the most storage and delete the abusive ones. Deleting only removes ciphertext;
+  the devices of a deleted space see "Deze koppeling werkt niet meer" and can pair again.
+  ```sql
+  select * from orbit2.admin_spaces(20);           -- space, docs, bytes, storage, created_at, last_seen_at
+  select orbit2.admin_delete_space('<space uuid>'); -- {"deleted": true, "docs": n, "bytes": n}; keeps totals exact
+  ```
 
 ## Platform facts (checked against Supabase docs and the project, read-only)
 

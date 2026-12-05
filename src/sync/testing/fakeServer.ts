@@ -11,7 +11,8 @@
 // sha256(p_auth) with SQLSTATE 28000, per-space rev bumped by n under the
 // (simulated) row lock, item i gets rev base+i, per-item results
 // ok|stale|invalid|clock|quota, COLLATE "C" last-writer-wins (JS string order
-// on canonical ASCII timestamps), quotas only on inserts and growth, OR413 for
+// on canonical ASCII timestamps), quotas only on inserts and growth (storage =
+// blob characters + docs × docOverhead, per space and over all spaces), OR413 for
 // >500 items or >1 MB of p_docs, pull paging by rev with p_limit 1..500 and a
 // ~1 MB blob cap (≥ 1 row), create_space rate limit (30/h) and lazy cleanup,
 // delete_space cascade. Unknown functions or wrong argument names give
@@ -90,11 +91,13 @@ function randomUuid(): string {
 
 export class FakeServer {
   readonly spaces = new Map<string, FakeSpace>();
-  readonly totals = { bytes: 0 };
+  readonly totals = { bytes: 0, docs: 0 };
   readonly limits = {
-    spaceDocs: 200_000,
-    spaceBytes: 100 * 1024 * 1024,
-    totalBytes: 400 * 1024 * 1024,
+    spaceDocs: 20_000,
+    /** Storage (blob characters + docs × docOverhead) per space and over all spaces. */
+    spaceBytes: 16 * 1024 * 1024,
+    totalBytes: 128 * 1024 * 1024,
+    docOverhead: 320,
     pushItems: 500,
     pushJson: 1024 * 1024,
     pullBytes: 1024 * 1024,
@@ -208,7 +211,10 @@ export class FakeServer {
     const delta = row.blob.length - (prev?.blob.length ?? 0);
     sp.bytes += delta;
     this.totals.bytes += delta;
-    if (!prev) sp.docCount++;
+    if (!prev) {
+      sp.docCount++;
+      this.totals.docs++;
+    }
     return r;
   }
 
@@ -253,6 +259,7 @@ export class FakeServer {
   private dropSpace(sp: FakeSpace): void {
     this.spaces.delete(sp.id);
     this.totals.bytes -= sp.bytes;
+    this.totals.docs -= sp.docCount;
     for (const cb of this.deleteHooks) cb(sp.id);
   }
 
@@ -283,6 +290,7 @@ export class FakeServer {
     sp.rev += docs.length;
     sp.lastSeenAt = this.now();
     const clockLimit = this.now() + 5 * 60_000;
+    const ovh = this.limits.docOverhead;
     const results = docs.map((item, i): string => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return "invalid";
       const { k, updated_at, blob } = item as Record<string, unknown>;
@@ -296,7 +304,12 @@ export class FakeServer {
         if (stored.updated_at > updated_at) return "stale";
         if (stored.updated_at === updated_at) return "ok";
         const delta = blob.length - stored.blob.length;
-        if (delta > 0 && (sp.bytes + delta > this.limits.spaceBytes || this.totals.bytes + delta > this.limits.totalBytes)) return "quota";
+        if (
+          delta > 0 &&
+          (sp.bytes + delta + sp.docCount * ovh > this.limits.spaceBytes ||
+            this.totals.bytes + delta + this.totals.docs * ovh > this.limits.totalBytes)
+        )
+          return "quota";
         sp.docs.set(k, { k, updated_at, blob, rev: base + 1 + i });
         sp.bytes += delta;
         this.totals.bytes += delta;
@@ -304,12 +317,13 @@ export class FakeServer {
       }
       if (
         sp.docCount + 1 > this.limits.spaceDocs ||
-        sp.bytes + blob.length > this.limits.spaceBytes ||
-        this.totals.bytes + blob.length > this.limits.totalBytes
+        sp.bytes + blob.length + (sp.docCount + 1) * ovh > this.limits.spaceBytes ||
+        this.totals.bytes + blob.length + (this.totals.docs + 1) * ovh > this.limits.totalBytes
       )
         return "quota";
       sp.docs.set(k, { k, updated_at, blob, rev: base + 1 + i });
       sp.docCount++;
+      this.totals.docs++;
       sp.bytes += blob.length;
       this.totals.bytes += blob.length;
       return "ok";

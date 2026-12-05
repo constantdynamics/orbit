@@ -168,6 +168,7 @@ describe("fake server (§4 semantics)", () => {
 
   it("enforces per-space quotas only on inserts and growth", async () => {
     const { server, t, a, space } = await setup();
+    server.limits.docOverhead = 0; // blob characters only here; the row charge has its own test
     server.limits.spaceDocs = 2;
     server.limits.spaceBytes = 200;
     expect((await t.push(space, a, [doc(1, 1), doc(2, 1), doc(3, 1)])).results).toEqual(["ok", "ok", "quota"]);
@@ -182,6 +183,22 @@ describe("fake server (§4 semantics)", () => {
     server.limits.totalBytes = server.totals.bytes + 10;
     server.limits.spaceDocs = 100;
     expect((await t.push(space, a, [doc(9, 1, `1.${"A".repeat(20)}`)])).results).toEqual(["quota"]);
+  });
+
+  it("charges every stored doc its blob plus a row overhead (storage, as in the SQL)", async () => {
+    const { server, t, a, space } = await setup();
+    const ovh = server.limits.docOverhead;
+    expect(ovh).toBeGreaterThanOrEqual(300);
+    server.limits.spaceBytes = 3 * (3 + ovh);
+    const tiny = (i: number, sec = 0, blob = "1.A") => doc(i, sec, blob);
+    expect((await t.push(space, a, [tiny(1), tiny(2), tiny(3), tiny(4)])).results).toEqual(["ok", "ok", "ok", "quota"]);
+    expect((await t.push(space, a, [tiny(1, 1, "1.AB")])).results).toEqual(["quota"]);
+    expect((await t.push(space, a, [tiny(1, 1, "1.B")])).results).toEqual(["ok"]);
+    expect(await t.check(space, a)).toMatchObject({ docs: 3, bytes: 9 });
+    expect(server.totals).toEqual({ bytes: 9, docs: 3 });
+    server.limits.spaceBytes = 1e9;
+    server.limits.totalBytes = 9 + 4 * (3 + ovh);
+    expect((await t.push(space, a, [tiny(5), tiny(6)])).results).toEqual(["ok", "quota"]);
   });
 
   it("refuses calls with more than 500 items or more than 1 MB of p_docs (OR413)", async () => {

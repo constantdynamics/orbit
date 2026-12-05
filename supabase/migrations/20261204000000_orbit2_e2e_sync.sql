@@ -15,6 +15,14 @@
 --
 -- This file replaces 20261203000000_orbit2_sync.sql (never deployed; only applied to local test databases). It starts
 -- by removing every object of that draft, so it is safe on a database where the draft was applied.
+--
+-- Storage limits (deviation from PROTOCOL v2 §4, which counted blob characters only): the hosting project is a
+-- shared FREE-plan database (500 MB, other apps live in it too); when it is full Supabase makes the WHOLE project
+-- read-only. So quotas count STORAGE, not just blob text: every stored doc is charged its blob length plus
+-- `doc_overhead_bytes` (320: heap tuple, primary-key and (space_id, rev) index entries measure 235-265 bytes per row
+-- on PG16), and the caps are far below the plan's headroom: 20 000 docs and 16 MiB per space, 128 MiB over all
+-- spaces (large blobs take about 1.05x their length on disk, so 128 MiB of storage is about 135 MiB on disk).
+-- An operator can list and delete abusive spaces with orbit2.admin_spaces() / orbit2.admin_delete_space() (section 5).
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- 0. Defensive drops of the v1 draft (exact old signatures).
@@ -95,15 +103,26 @@ create table if not exists orbit2.counters (
   primary key (bucket, window_start)
 );
 
--- Global byte total (single row), for the global storage cap.
+-- Global totals (single row): blob characters and documents over all spaces, for the global storage cap.
 create table if not exists orbit2.totals (
   id    int primary key check (id = 1),
-  bytes bigint not null default 0
+  bytes bigint not null default 0,
+  docs  bigint not null default 0
 );
-insert into orbit2.totals (id, bytes) values (1, 0) on conflict (id) do nothing;
+alter table orbit2.totals add column if not exists docs bigint not null default 0;
+insert into orbit2.totals (id, bytes, docs) values (1, 0, 0) on conflict (id) do nothing;
+-- Recount from the spaces (exact: the share lock waits for running pushes and blocks new ones until commit).
+do $$
+begin
+  lock table orbit2.spaces in share mode;
+  update orbit2.totals
+     set bytes = (select coalesce(sum(bytes), 0) from orbit2.spaces),
+         docs  = (select coalesce(sum(doc_count), 0) from orbit2.spaces)
+   where id = 1;
+end $$;
 
--- Tunable limits (values per PROTOCOL v2 §4). Kept in a table so an operator, and the SQL tests, can change them
--- without redeploying functions.
+-- Tunable limits (PROTOCOL v2 §4, storage caps lowered: see the header). Kept in a table so an operator, and the SQL
+-- tests, can change them without redeploying functions. "Storage" = blob characters + docs * doc_overhead_bytes.
 create table if not exists orbit2.limits (
   name  text primary key,
   value bigint not null check (value >= 0)
@@ -113,15 +132,20 @@ insert into orbit2.limits (name, value) values
   ('pair_open_per_hour',      60),
   ('pair_lookup_per_10min',  300),        -- pair_peek + pair_join together
   ('active_pairings',        100),
-  ('space_max_docs',      200000),
-  ('space_max_bytes',  104857600),        -- 100 MiB of blob text per space
-  ('total_max_bytes',  419430400),        -- 400 MiB of blob text over all spaces
+  ('space_max_docs',       20000),
+  ('space_max_bytes',   16777216),        -- 16 MiB of storage per space
+  ('total_max_bytes',  134217728),        -- 128 MiB of storage over all spaces
+  ('doc_overhead_bytes',     320),        -- storage charged per stored doc on top of its blob characters
   ('push_max_items',         500),
   ('push_max_bytes',     1048576),        -- p_docs as jsonb text
   ('pull_max_rows',          500),
   ('pull_max_bytes',     1048576),        -- blob text per pull page (always at least one row)
   ('cleanup_max_rows',       100)
 on conflict (name) do nothing;
+-- Databases where an earlier version of this file ran keep their tuned values, but not the old (too large) defaults.
+update orbit2.limits set value = 20000     where name = 'space_max_docs'  and value = 200000;
+update orbit2.limits set value = 16777216  where name = 'space_max_bytes' and value = 104857600;
+update orbit2.limits set value = 134217728 where name = 'total_max_bytes' and value = 419430400;
 
 alter table orbit2.spaces   enable row level security;
 alter table orbit2.docs     enable row level security;
@@ -229,6 +253,7 @@ returns json language plpgsql security definer set search_path = '' set statemen
 declare
   v_id uuid;
   v_freed bigint;
+  v_freed_docs bigint;
 begin
   if p_auth is null or p_auth !~ '^[A-Za-z0-9_-]{43}$' then
     raise sqlstate '22023' using message = 'orbit2: p_auth';
@@ -243,11 +268,11 @@ begin
      limit orbit2.lim('cleanup_max_rows')
      for update skip locked
   ), del as (
-    delete from orbit2.spaces s using victims v where s.id = v.id returning s.bytes
+    delete from orbit2.spaces s using victims v where s.id = v.id returning s.bytes, s.doc_count
   )
-  select coalesce(sum(bytes), 0) into v_freed from del;
-  if v_freed <> 0 then
-    update orbit2.totals set bytes = bytes - v_freed where id = 1;
+  select coalesce(sum(bytes), 0), coalesce(sum(doc_count), 0) into v_freed, v_freed_docs from del;
+  if v_freed <> 0 or v_freed_docs <> 0 then
+    update orbit2.totals set bytes = bytes - v_freed, docs = docs - v_freed_docs where id = 1;
   end if;
 
   insert into orbit2.spaces (secret_hash) values (sha256(convert_to(p_auth, 'UTF8')))
@@ -276,13 +301,16 @@ declare
   v_max_docs  bigint := orbit2.lim('space_max_docs');
   v_max_bytes bigint := orbit2.lim('space_max_bytes');
   v_max_total bigint := orbit2.lim('total_max_bytes');
+  v_ovh       bigint := orbit2.lim('doc_overhead_bytes');
   v_clock     timestamptz := now() + interval '5 minutes';
   v_base      bigint;
   v_docs      bigint;
   v_bytes     bigint;
   v_total     bigint;
+  v_tdocs     bigint;
   v_applied   bigint := 0;
   v_delta     bigint := 0;
+  v_added     bigint := 0;
   v_results   text[] := '{}';
   d jsonb; v_k text; v_u text; v_b text; v_ts timestamptz; v_len int; v_grow bigint;
   v_old_u text; v_old_len int;
@@ -302,7 +330,7 @@ begin
   if not found then
     raise sqlstate '28000' using message = 'orbit2: auth';
   end if;
-  select bytes into v_total from orbit2.totals where id = 1;
+  select bytes, docs into v_total, v_tdocs from orbit2.totals where id = 1;
 
   for d in select e.value from jsonb_array_elements(p_docs) with ordinality as e(value, i) order by e.i loop
     -- invalid: shape and canonical formats
@@ -331,7 +359,10 @@ begin
     select updated_at, length(blob) into v_old_u, v_old_len
       from orbit2.docs where space_id = p_space and k = v_k;
     if not found then
-      if v_docs + 1 > v_max_docs or v_bytes + v_len > v_max_bytes or v_total + v_len > v_max_total then
+      -- storage = blob characters + docs * doc_overhead_bytes (per space and over all spaces)
+      if v_docs + 1 > v_max_docs
+         or v_bytes + v_len + (v_docs + 1) * v_ovh > v_max_bytes
+         or v_total + v_len + (v_tdocs + 1) * v_ovh > v_max_total then
         v_results := v_results || 'quota'::text;
         continue;
       end if;
@@ -339,6 +370,8 @@ begin
       insert into orbit2.docs (space_id, k, updated_at, blob, rev)
       values (p_space, v_k, v_u, v_b, v_base + v_applied);
       v_docs := v_docs + 1;
+      v_tdocs := v_tdocs + 1;
+      v_added := v_added + 1;
       v_bytes := v_bytes + v_len;
       v_total := v_total + v_len;
       v_delta := v_delta + v_len;
@@ -349,7 +382,8 @@ begin
       v_results := v_results || 'stale'::text;         -- server copy is strictly newer
     else
       v_grow := v_len - v_old_len;
-      if v_grow > 0 and (v_bytes + v_grow > v_max_bytes or v_total + v_grow > v_max_total) then
+      if v_grow > 0 and (v_bytes + v_grow + v_docs * v_ovh > v_max_bytes
+                         or v_total + v_grow + v_tdocs * v_ovh > v_max_total) then
         v_results := v_results || 'quota'::text;
         continue;
       end if;
@@ -364,8 +398,8 @@ begin
   end loop;
 
   update orbit2.spaces set rev = v_base + v_applied, doc_count = v_docs, bytes = v_bytes where id = p_space;
-  if v_delta <> 0 then
-    update orbit2.totals set bytes = bytes + v_delta where id = 1;
+  if v_delta <> 0 or v_added <> 0 then
+    update orbit2.totals set bytes = bytes + v_delta, docs = docs + v_added where id = 1;
   end if;
   return json_build_object('results', to_json(v_results), 'rev', v_base + v_applied);
 end $$;
@@ -411,12 +445,12 @@ end $$;
 -- orbit2_delete_space(p_space, p_auth) → {ok: true}. Cascades to docs and pairings.
 create or replace function public.orbit2_delete_space(p_space uuid, p_auth text)
 returns json language plpgsql security definer set search_path = '' set statement_timeout = '15s' as $$
-declare v_bytes bigint;
+declare v_bytes bigint; v_docs bigint;
 begin
   perform orbit2.check_auth(p_space, p_auth);
-  delete from orbit2.spaces where id = p_space returning bytes into v_bytes;
-  if coalesce(v_bytes, 0) <> 0 then
-    update orbit2.totals set bytes = bytes - v_bytes where id = 1;
+  delete from orbit2.spaces where id = p_space returning bytes, doc_count into v_bytes, v_docs;
+  if coalesce(v_bytes, 0) <> 0 or coalesce(v_docs, 0) <> 0 then
+    update orbit2.totals set bytes = bytes - v_bytes, docs = docs - v_docs where id = 1;
   end if;
   return json_build_object('ok', true);
 end $$;
@@ -635,7 +669,38 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------------------------------------------
--- 5. Privileges: API roles may only EXECUTE the public functions.
+-- 5. Operator tools (SQL editor as postgres; never executable by API roles). When the global storage cap is reached
+--    (every push of a new doc answers "quota"), find the spaces that use the most storage and delete abusive ones:
+--      select * from orbit2.admin_spaces(20);
+--      select orbit2.admin_delete_space('<space uuid>');
+--    Deleting a space only removes ciphertext; its devices see "Deze koppeling werkt niet meer" and can re-pair.
+-- ---------------------------------------------------------------------------------------------------------------
+create or replace function orbit2.admin_spaces(p_limit int default 20)
+returns table (space uuid, docs int, bytes bigint, storage bigint, created_at timestamptz, last_seen_at timestamptz)
+language sql stable set search_path = '' as $$
+  select s.id, s.doc_count, s.bytes, s.bytes + s.doc_count * orbit2.lim('doc_overhead_bytes'), s.created_at, s.last_seen_at
+    from orbit2.spaces s
+   order by 4 desc, s.created_at
+   limit greatest(coalesce(p_limit, 20), 1)
+$$;
+
+create or replace function orbit2.admin_delete_space(p_space uuid)
+returns json language plpgsql set search_path = '' as $$
+declare v_bytes bigint; v_docs bigint;
+begin
+  delete from orbit2.spaces where id = p_space returning bytes, doc_count into v_bytes, v_docs;
+  if not found then
+    return json_build_object('deleted', false);
+  end if;
+  update orbit2.totals set bytes = bytes - v_bytes, docs = docs - v_docs where id = 1;
+  return json_build_object('deleted', true, 'docs', v_docs, 'bytes', v_bytes);
+end $$;
+
+revoke all on function orbit2.admin_spaces(int) from public, anon, authenticated;
+revoke all on function orbit2.admin_delete_space(uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- 6. Privileges: API roles may only EXECUTE the public functions.
 -- ---------------------------------------------------------------------------------------------------------------
 revoke all on function public.orbit2_create_space(text) from public;
 revoke all on function public.orbit2_check(uuid, text) from public;

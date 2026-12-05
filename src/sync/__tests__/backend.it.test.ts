@@ -254,7 +254,8 @@ const byteInvariants = () =>
                  left join (select space_id, count(*) n from orbit2.docs group by space_id) d on d.space_id = s.id), true)::text
      || '|' || coalesce((select bool_and(s.bytes = coalesce(d.b, 0)) from orbit2.spaces s
                  left join (select space_id, sum(length(blob)) b from orbit2.docs group by space_id) d on d.space_id = s.id), true)::text
-     || '|' || (select t.bytes = (select coalesce(sum(bytes), 0) from orbit2.spaces) from orbit2.totals t)::text`);
+     || '|' || (select t.bytes = (select coalesce(sum(bytes), 0) from orbit2.spaces)
+                   and t.docs = (select coalesce(sum(doc_count), 0) from orbit2.spaces) from orbit2.totals t)::text`);
 
 /** Every base64url rendering of `s` that would show up in an encoded plaintext, at all three byte alignments. */
 function b64Variants(s: string): string[] {
