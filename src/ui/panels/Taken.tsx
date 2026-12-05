@@ -8,7 +8,7 @@ import { useDb, useToday } from "@/store/hooks";
 import { Button, Chip, cx, Empty, Icon, IconButton, Planet } from "@/ui/kit";
 import { Panel } from "@/ui/shell/Panel";
 import { navigate } from "@/ui/shell/router";
-import { listStats, planetLabel, type PlanetStat } from "@/ui/tasks/listStats";
+import { listStats, planetSummary, type PlanetStat } from "@/ui/tasks/listStats";
 import { ListSheet } from "@/ui/tasks/ListSheet";
 import { QuickAdd } from "@/ui/tasks/QuickAdd";
 import { TaskRow, type RowContext } from "@/ui/tasks/TaskRow";
@@ -37,12 +37,13 @@ function groupTitle(g: TaskGroup, smart: SmartListId | null, today: string): { t
 /** One list as a planet chip (SPEC §6b): dot (ringed for smart lists), name, open count, done today. */
 function PlanetChip({ p, active, onClick }: { p: PlanetStat; active: boolean; onClick: () => void }) {
   return (
-    <Chip active={active} onClick={onClick} aria-label={planetLabel(p)} className="planet-chip">
+    // Name = visible text (list name + open count); the counts in words are the description.
+    <Chip active={active} onClick={onClick} title={planetSummary(p)} className="planet-chip">
       <Planet color={p.color} ring={p.ring} size={p.ring ? 12 : 14} />
       <span className="planet-name">{p.name}</span>
       <span className="count">{p.open}</span>
       {p.done ? (
-        <span className="planet-done">
+        <span className="planet-done" aria-hidden="true">
           <Icon name="check" size={14} />
           {p.done}
         </span>
@@ -159,7 +160,12 @@ export function Taken({ companion, list }: { companion?: boolean; list: string |
                 const head = groupTitle(g, smart, today) ?? (g.id === "today" && shown.length > 1 ? { text: "Vandaag" } : null);
                 return (
                   <div key={g.id} role={head ? "group" : undefined} aria-label={head?.text}>
-                    {head ? <h3 className={cx("label task-group-label", head.danger && "text-danger")}>{head.text}</h3> : null}
+                    {head ? (
+                      // h3 keeps the test selector (h3.label); aria-level follows the panel title (h1, or h2 in a companion).
+                      <h3 aria-level={companion ? 3 : 2} className={cx("label task-group-label", head.danger && "text-danger")}>
+                        {head.text}
+                      </h3>
+                    ) : null}
                     <div className="divide task-list">
                       {g.tasks.map((t) => (
                         <TaskRow key={t.id} task={t} ctx={ctx} onOpen={setOpenTask} onSwiped={hint ? dismissHint : undefined} />

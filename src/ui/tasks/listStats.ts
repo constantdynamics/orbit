@@ -75,9 +75,12 @@ export function listStats(
   return { smart: [...smart.values()], own: [...own.values()] };
 }
 
-/** Accessible chip name: starts with the list name (tests match on it), then the counts in words. */
-export function planetLabel(p: Pick<PlanetStat, "name" | "open" | "overdue" | "done">): string {
-  const parts = [p.name, `${p.open} open`];
+/**
+ * The counts in words ("3 open, 1 te laat, 2 vandaag gedaan"): the chip's description and
+ * tooltip. The chip's name stays its visible text (list name + open count).
+ */
+export function planetSummary(p: Pick<PlanetStat, "open" | "overdue" | "done">): string {
+  const parts = [`${p.open} open`];
   if (p.overdue) parts.push(`${p.overdue} te laat`);
   if (p.done) parts.push(`${p.done} vandaag gedaan`);
   return parts.join(", ");

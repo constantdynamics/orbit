@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task, TaskList } from "../../../domain/types";
-import { ACCENT_PLANET, listStats, planetLabel, SMART_PLANETS } from "../listStats";
+import { ACCENT_PLANET, listStats, planetSummary, SMART_PLANETS } from "../listStats";
 
 const T0 = "2026-12-01T08:00:00.000Z";
 const meta = (id: string) => ({ id, createdAt: T0, updatedAt: T0, deletedAt: null as string | null });
@@ -92,9 +92,9 @@ describe("listStats", () => {
   });
 });
 
-describe("planetLabel", () => {
-  it("starts with the name and spells out the counts", () => {
-    expect(planetLabel({ name: "Binnenkort", open: 3, overdue: 0, done: 0 })).toBe("Binnenkort, 3 open");
-    expect(planetLabel({ name: "Vandaag", open: 2, overdue: 1, done: 4 })).toBe("Vandaag, 2 open, 1 te laat, 4 vandaag gedaan");
+describe("planetSummary", () => {
+  it("spells out the counts, leaving out zero overdue and done", () => {
+    expect(planetSummary({ open: 3, overdue: 0, done: 0 })).toBe("3 open");
+    expect(planetSummary({ open: 2, overdue: 1, done: 4 })).toBe("2 open, 1 te laat, 4 vandaag gedaan");
   });
 });
