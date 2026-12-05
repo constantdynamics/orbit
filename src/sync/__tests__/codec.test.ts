@@ -112,7 +112,7 @@ describe("codec", () => {
       ["d an array", JSON.stringify({ c: "tasks", d: [] })],
       ["missing id", JSON.stringify({ c: "tasks", d: { ...task(), id: undefined } })],
       ["empty id", JSON.stringify({ c: "tasks", d: task({ id: "" }) })],
-      ["numeric id", JSON.stringify({ c: "tasks", d: task({ id: 7 }) })],
+      ["numeric id", JSON.stringify({ c: "tasks", d: task({ id: 7 as unknown as string }) })],
       ["updatedAt mismatch", JSON.stringify({ c: "tasks", d: task({ updatedAt: "2026-12-04T09:00:00.124Z" }) })],
       ["settings with another id", JSON.stringify({ c: "settings", d: task({ id: "x" }) })],
       ["timer with another id", JSON.stringify({ c: "timer", d: task({ id: "settings" }) })],

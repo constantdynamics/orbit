@@ -3,23 +3,28 @@
 // The engine works on an immutable Session {epoch, space, master, auth, enc,
 // name}. Every cycle captures ONE session and, after every await, checks that
 // its epoch is still current; a stale cycle drops all its results (no store,
-// creds, cursor or registry writes, no next RPC). join/leave/rotate/createSpace
-// run as exclusive operations: epoch++, abort the running cycle, await it,
-// swap creds and keys together, then start a NEW cycle.
+// creds, cursor or registry writes, no next RPC). createSpace/join/leave/
+// rotate run as exclusive operations: epoch++, abort the running cycle, await
+// it, swap creds and keys together, then start a NEW cycle. Callers waiting on
+// an invalidated cycle are served by the next one (a pending full pull is kept
+// in a flag, never folded into the old promise).
 //
 // Cycle: push the outbox (per-item results) → pull pages since the cursor
 // (each doc opened on its own; unreadable rows go to the skips registry and
-// never block the cursor) → optional full pull (after `stale`, or when this
-// build reads a newer format than the last full pull) → P2 skip repair.
+// never block the cursor) → full pull instead when a push came back `stale`
+// or this build reads a newer format than the last full pull → P2 skip repair.
 //
 // Creds are written compare-and-set and other windows are watched through
 // `storage` events: any change of (space, master) by another window stops
-// this engine with "changed-elsewhere" (it never writes again).
-import { normalizeSettings } from "@/domain/seed";
+// this engine with "changed-elsewhere" (it never writes creds again).
+//
+// Every public operation rejects only with a SyncError (prepareJoin also with
+// a DOMException "AbortError" when it is cancelled).
+import { normalizeSettings, SEED_TIME } from "@/domain/seed";
 import type { CollName, Collections, Settings, SettingsDoc } from "@/domain/types";
 import { stripDevice } from "@/store/device";
 import { type AnyDoc, getDoc, type OutboxKey, type Store, SYNC_OFF, type SyncInfo } from "@/store/store";
-import { isColl, MAX_BLOB, open as openWire, opaqueKey, type Opened, type PulledDoc, seal, TS_RE, type WireDoc } from "./codec";
+import { isCanonicalTs, isColl, MAX_BLOB, open as openWire, opaqueKey, type Opened, type PulledDoc, seal, type WireDoc } from "./codec";
 import { type Creds, credsId, type CredsId, clearCorruptCreds, type KV, loadCreds, sameId, saveCreds, watchCreds } from "./creds";
 import { SyncError, type SyncErrorKind, toSyncError } from "./errors";
 import { canonicalSpace, cryptoAvailable, forgetKeys, isMaster, type Keys, keysFor, makeSession, newMaster, READER, rebind, type Session } from "./keys";
@@ -51,8 +56,10 @@ export type SyncEnv = {
 
 export type SyncDeps = {
   store: Store;
+  /** The outbox (keys of local docs waiting to be pushed); shared with the store's commit hook. */
   outbox: Set<OutboxKey>;
   persistOutbox: () => void;
+  /** localStorage (or a MemoryStorage in tests): creds and the local registries. */
   storage: KV;
   transport: Transport;
   env?: SyncEnv;
@@ -72,20 +79,25 @@ export type JoinPreview = {
   counts: { tasks: number; moments: number; lists: number };
   /** Up to 5 live list names, in list order. */
   listNames: string[];
-  /** Latest updated_at among the readable docs. */
+  /** Latest updated_at among the readable docs (null when there are none). */
   latest: string | null;
   /** Rows that could not be read (newer-format ones are flagged separately). */
   skipped: number;
   newerFormat: boolean;
-  /** The space holds no rows at all ("Deze koppeling bevat nog geen gegevens."). */
+  /** Nothing but untouched defaults (or no rows at all): "Deze koppeling bevat nog geen gegevens." */
   empty: boolean;
   /** Pull cursor after the staging pull. */
   rev: number;
 };
 
+/** How a cycle ended (`request()` resolves with it; null = no cycle could run). */
+export type CycleOutcome = { ok: true } | { ok: false; error: SyncError };
+
 type Staged = { coll: CollName; doc: AnyDoc };
 type Staging = { session: Session; keys: Keys; docs: Staged[]; skips: [string, Skip][]; preview: JoinPreview };
 type Ref = { coll: CollName; id: string };
+type Waiter = (o: CycleOutcome | null) => void;
+type PushItem = { key: OutboxKey; ref: Ref; wire: WireDoc; size: number };
 
 /** Thrown inside a cycle whose session went stale; swallowed by the loop. */
 class Stale extends Error {
@@ -140,6 +152,11 @@ function toSynced(coll: CollName, doc: AnyDoc): AnyDoc {
   return coll === "settings" ? (stripDevice(doc as SettingsDoc) as AnyDoc) : doc;
 }
 
+/** Content-free tombstone (§5.9): what a deletion looks like without its content. */
+function purgedForm(d: AnyDoc): AnyDoc {
+  return { id: d.id, createdAt: d.createdAt, updatedAt: d.updatedAt, deletedAt: d.deletedAt ?? d.updatedAt, purged: true };
+}
+
 /** A remote doc made safe to apply (forward-compatible settings). */
 function fromRemote(coll: CollName, doc: AnyDoc): Staged {
   if (coll === "settings" && !doc.purged) return { coll, doc: { ...doc, ...normalizeSettings(doc as Partial<Settings>) } };
@@ -164,15 +181,16 @@ export function createSync(deps: SyncDeps) {
   let corrupt = false;
   let halted: SyncErrorKind | null = null;
 
+  // Cycle scheduling.
   let loop: Promise<void> | null = null;
   let again = false;
   let wantFull = false;
   let cycleCtl: AbortController | null = null;
-  let waiters: (() => void)[] = [];
+  let waiters: Waiter[] = [];
 
+  // Exclusive operations (start's key derivation, createSpace, commitJoin, leave, rotate).
   let held = 0;
   let adminTail: Promise<void> = Promise.resolve();
-  let readyP: Promise<Session | null> = Promise.resolve(null);
 
   let staging: Staging | null = null;
   let stagingCtl: AbortController | null = null;
@@ -190,13 +208,17 @@ export function createSync(deps: SyncDeps) {
     publish({ skipped: r.skipped, newerFormat: r.newerFormat, tooLarge: r.tooLarge, unsynced: r.unsynced });
   }
 
-  function publishOff() {
-    publish({ ...SYNC_OFF });
-  }
-
   const alive = (s: Session) => s.epoch === epoch && !halted && !stopped;
   function check(s: Session) {
     if (!alive(s)) throw new Stale();
+  }
+
+  function settle(list: Waiter[], o: CycleOutcome | null) {
+    for (const w of list) w(o);
+  }
+
+  function flushWaiters() {
+    settle(waiters.splice(0), null);
   }
 
   /** Stop for good in this window (another window changed the pairing). */
@@ -209,6 +231,8 @@ export function createSync(deps: SyncDeps) {
     current = null;
     staging = null;
     if (pushTimer) clearTimeout(pushTimer);
+    if (pollTimer) clearInterval(pollTimer);
+    pushTimer = pollTimer = null;
     publish({ phase: "error", errorKind: kind, starting: false });
     flushWaiters();
   }
@@ -218,46 +242,59 @@ export function createSync(deps: SyncDeps) {
     if (stopped) throw new SyncError("changed-elsewhere");
   }
 
-  // ---- cycle scheduling ----------------------------------------------------------
-
-  function flushWaiters() {
-    const w = waiters;
-    waiters = [];
-    w.forEach((r) => r());
+  /** Why no cycle could run for a caller that needed one. */
+  function noCycleError(): SyncError {
+    if (halted) return new SyncError(halted);
+    if (stopped) return new SyncError("changed-elsewhere");
+    if (corrupt) return new SyncError("corrupt-creds");
+    if (creds) return new SyncError(store.getState().sync.errorKind ?? "crypto");
+    return new SyncError("pair-failed");
   }
 
-  /** Ask for a cycle; resolves when a cycle that started after this call has finished. */
-  function request(full = false): Promise<void> {
+  // ---- cycle scheduling ----------------------------------------------------------
+
+  /** Ask for a cycle; resolves with the outcome of a cycle that started after this call (null: none can run). */
+  function request(full = false): Promise<CycleOutcome | null> {
     if (full) wantFull = true;
     again = true;
-    const p = new Promise<void>((res) => waiters.push(res));
+    const p = new Promise<CycleOutcome | null>((res) => waiters.push(res));
     pump();
     return p;
   }
 
   function pump(): void {
     if (loop || held > 0) return;
-    if (!again || !current || halted || stopped) {
+    if (!current || halted || stopped) {
       again = false;
       wantFull = false;
       flushWaiters();
       return;
     }
+    if (!again) return;
     loop = (async () => {
       while (again && current && held === 0 && !halted && !stopped) {
         again = false;
         const full = wantFull;
         wantFull = false;
-        const batch = waiters;
-        waiters = [];
+        const batch = waiters.splice(0);
         const s = current;
         const ctl = new AbortController();
         cycleCtl = ctl;
+        let o: CycleOutcome | "stale";
         try {
-          await runCycle(s, ctl.signal, full);
+          o = await runCycle(s, ctl.signal, full);
         } finally {
           if (cycleCtl === ctl) cycleCtl = null;
-          batch.forEach((r) => r());
+        }
+        if (o !== "stale") {
+          settle(batch, o);
+        } else if (held > 0 || halted || stopped) {
+          // Invalidated by an exclusive operation (or a halt): the next cycle serves these callers.
+          waiters.unshift(...batch);
+          wantFull ||= full;
+          again = true;
+        } else {
+          settle(batch, null); // defensive: never spin on a cycle that cannot run
         }
       }
     })().finally(() => {
@@ -268,7 +305,8 @@ export function createSync(deps: SyncDeps) {
 
   /**
    * Run `fn` with no cycle in flight: epoch++, abort, await the running cycle;
-   * afterwards the current session is re-bound to the new epoch and cycles resume.
+   * the current session is re-bound to the new epoch (so `fn` may use it) and
+   * cycles resume afterwards. Exclusive operations run one after another.
    */
   async function exclusive<T>(fn: () => Promise<T>): Promise<T> {
     held++;
@@ -292,26 +330,29 @@ export function createSync(deps: SyncDeps) {
 
   // ---- the cycle -------------------------------------------------------------------
 
-  async function runCycle(s: Session, signal: AbortSignal, full: boolean): Promise<void> {
-    if (!alive(s)) return;
+  async function runCycle(s: Session, signal: AbortSignal, full: boolean): Promise<CycleOutcome | "stale"> {
+    if (!alive(s)) return "stale";
     publish({ phase: "syncing" });
     try {
       const pushed = await pushPhase(s, signal);
       await pullPhase(s, signal, full || pushed.needFull || (creds?.reader ?? 0) < reader);
       await repairPhase(s);
       check(s);
-      publish({ phase: pushed.stop ? "error" : "idle", errorKind: pushed.stop, lastSyncAt: now() });
+      const error = pushed.stop ? new SyncError(pushed.stop) : null;
+      publish({ phase: error ? "error" : "idle", errorKind: error?.kind ?? null, lastSyncAt: now() });
+      return error ? { ok: false, error } : { ok: true };
     } catch (e) {
-      if (!alive(s) || e instanceof Stale || isAbortError(e)) return;
-      const err = toSyncError(e);
-      publish({ phase: err.kind === "offline" || err.kind === "timeout" ? "offline" : "error", errorKind: err.kind });
+      if (!alive(s) || e instanceof Stale) return "stale";
+      const error = toSyncError(e);
+      publish({ phase: error.kind === "offline" || error.kind === "timeout" ? "offline" : "error", errorKind: error.kind });
+      return { ok: false, error };
     }
   }
 
-  /** Re-stamp a doc whose updatedAt is not canonical (old imports) so it can be sealed. */
+  /** The local doc, re-stamped first when its updatedAt is not a canonical ISO string (old imports). */
   function canonicalDoc(ref: Ref): AnyDoc | undefined {
     const doc = getDoc(store.getState().db, ref.coll, ref.id);
-    if (!doc || TS_RE.test(doc.updatedAt)) return doc;
+    if (!doc || isCanonicalTs(doc.updatedAt)) return doc;
     store.transact((tx) => {
       const d = tx.get(ref.coll, ref.id);
       if (d) tx.put(ref.coll, { ...d, updatedAt: "" });
@@ -319,45 +360,65 @@ export function createSync(deps: SyncDeps) {
     return getDoc(store.getState().db, ref.coll, ref.id);
   }
 
+  /** Seal one outbox entry, or settle it locally (vanished, broken, too large). */
+  async function preparePush(s: Session, key: OutboxKey): Promise<PushItem | null> {
+    const ref = parseKey(key);
+    if (!ref) {
+      outbox.delete(key);
+      return null;
+    }
+    if (!outbox.has(key)) return null;
+    const doc = canonicalDoc(ref);
+    if (!doc) {
+      outbox.delete(key); // vanished locally: nothing to send
+      registries.clearTooLarge(key);
+      return null;
+    }
+    if (doc.id !== ref.id) {
+      // Broken local data (the doc's id differs from its key): another device could never apply it.
+      outbox.delete(key);
+      registries.setUnsynced(key, { coll: ref.coll, id: ref.id, title: titleOf(ref.coll, doc) });
+      return null;
+    }
+    const synced = toSynced(ref.coll, doc);
+    let wire = await seal(s, ref.coll, synced);
+    check(s);
+    if (wire.blob.length > MAX_BLOB && synced.deletedAt && !synced.purged) {
+      // A deletion must still reach the other devices: send it content-free.
+      wire = await seal(s, ref.coll, purgedForm(synced));
+      check(s);
+    }
+    if (wire.blob.length > MAX_BLOB) {
+      registries.setTooLarge(key, { coll: ref.coll, id: ref.id, title: titleOf(ref.coll, doc) });
+      return null; // stays in the outbox, out of the batch
+    }
+    registries.clearTooLarge(key);
+    return { key, ref, wire, size: JSON.stringify(wire).length + 1 };
+  }
+
   async function pushPhase(s: Session, signal: AbortSignal): Promise<{ needFull: boolean; stop: "clock" | "quota" | null }> {
     let needFull = false;
     let stop: "clock" | "quota" | null = null;
     const queue = [...outbox];
     let i = 0;
-    while (i < queue.length && !stop) {
-      const batch: { key: OutboxKey; ref: Ref; wire: WireDoc }[] = [];
-      let bytes = 2;
+    let carry: PushItem | null = null;
+    while (!stop && (carry || i < queue.length)) {
+      const batch: PushItem[] = [];
+      let bytes = 2; // "[" + "]"
+      if (carry) {
+        batch.push(carry);
+        bytes += carry.size;
+        carry = null;
+      }
       while (i < queue.length && batch.length < PUSH_MAX_ITEMS) {
-        const key = queue[i];
-        const ref = parseKey(key);
-        if (!ref) {
-          outbox.delete(key);
-          i++;
-          continue;
+        const item = await preparePush(s, queue[i++]);
+        if (!item) continue;
+        if (batch.length && bytes + item.size > PUSH_MAX_BYTES) {
+          carry = item; // first item of the next batch (already sealed)
+          break;
         }
-        if (!outbox.has(key)) {
-          i++;
-          continue;
-        }
-        const doc = canonicalDoc(ref);
-        if (!doc) {
-          outbox.delete(key); // vanished locally: nothing to send
-          i++;
-          continue;
-        }
-        const wire = await seal(s, ref.coll, toSynced(ref.coll, doc));
-        check(s);
-        if (wire.blob.length > MAX_BLOB) {
-          registries.setTooLarge(key, { coll: ref.coll, id: ref.id, title: titleOf(ref.coll, doc) });
-          i++;
-          continue;
-        }
-        registries.clearTooLarge(key);
-        const size = JSON.stringify(wire).length + 1;
-        if (batch.length && bytes + size > PUSH_MAX_BYTES) break; // goes into the next batch
-        batch.push({ key, ref, wire });
-        bytes += size;
-        i++;
+        batch.push(item);
+        bytes += item.size;
       }
       if (!batch.length) continue;
       const res = await transport.push(s.space, s.auth, batch.map((b) => b.wire), signal);
@@ -407,20 +468,26 @@ export function createSync(deps: SyncDeps) {
     creds = next;
   }
 
+  async function openPage(s: Session, docs: PulledDoc[]): Promise<[PulledDoc, Opened][]> {
+    // open() never throws, so one bad row never rejects the page.
+    return Promise.all(docs.map(async (w) => [w, await openDoc(s, w)] as [PulledDoc, Opened]));
+  }
+
   async function pullPhase(s: Session, signal: AbortSignal | undefined, full: boolean): Promise<void> {
     if (!creds) throw new Stale();
     let since = full ? 0 : creds.cursor;
-    if (full) registries.clearSkips();
+    if (full) registries.clearSkips(); // rebuilt from this pull
     for (;;) {
       const res = await transport.pull(s.space, s.auth, since, PULL_PAGE, signal);
       check(s);
       if (res.more && res.rev <= since) throw new SyncError("server", { code: "PULL_NO_PROGRESS" });
-      const opened = await Promise.all(res.docs.map(async (w) => [w, await openDoc(s, w)] as const));
+      const opened = await openPage(s, res.docs);
       check(s);
       const apply: Staged[] = [];
       for (const [w, o] of opened) {
         if (o.ok) {
           registries.unskip(w.k);
+          // Never overwrite a local edit that is still waiting to be pushed.
           if (!outbox.has(keyOf(o.coll, o.doc.id))) apply.push(fromRemote(o.coll, o.doc));
         } else registries.skip(w.k, { rev: w.rev, why: o.why, at: w.updated_at });
       }
@@ -456,7 +523,7 @@ export function createSync(deps: SyncDeps) {
     store.transact((tx) => {
       for (const f of fixes) {
         const d = tx.get(f.coll, f.id);
-        if (d) tx.put(f.coll, d, { after: TS_RE.test(f.after) ? f.after : undefined });
+        if (d) tx.put(f.coll, d, { after: isCanonicalTs(f.after) ? f.after : undefined });
       }
     });
     for (const f of fixes) outbox.add(keyOf(f.coll, f.id));
@@ -488,7 +555,7 @@ export function createSync(deps: SyncDeps) {
         watchCreds(win, (next) => {
           if (halted || stopped) return;
           const mine: CredsId | null | "corrupt" = corrupt ? "corrupt" : credsId(creds);
-          if (!sameId(next, mine)) halt("changed-elsewhere");
+          if (!sameId(next, mine)) halt("changed-elsewhere"); // cursor-only changes keep the identity
         }),
       );
     }
@@ -498,14 +565,14 @@ export function createSync(deps: SyncDeps) {
     if (started) return;
     started = true;
     attachEnv();
-    const c = loadCreds(storage);
+    const c = loadCreds(storage); // a legacy record (2.0.0 test build) is dropped silently
     if (c === "corrupt") {
       corrupt = true;
       publish({ ...SYNC_OFF, phase: "error", errorKind: "corrupt-creds" });
       return;
     }
     if (!c) {
-      publishOff();
+      publish({ ...SYNC_OFF });
       return;
     }
     creds = c;
@@ -517,15 +584,15 @@ export function createSync(deps: SyncDeps) {
       publish({ phase: "error", errorKind: "unsupported", starting: false });
       return;
     }
-    readyP = exclusive(async () => {
-      const keys = await keysFor(c.master);
-      if (halted || stopped || creds !== c) return null;
-      current = makeSession(c.space, c.master, keys, epoch);
-      publish({ starting: false });
-      return current;
-    }).catch((e: unknown) => {
-      publish({ phase: "error", errorKind: toSyncError(e).kind, starting: false });
-      return null;
+    void exclusive(async () => {
+      try {
+        const keys = await keysFor(c.master);
+        if (halted || stopped || creds !== c) return;
+        current = makeSession(c.space, c.master, keys, epoch);
+        publish({ starting: false });
+      } catch (e) {
+        publish({ phase: "error", errorKind: toSyncError(e).kind, starting: false });
+      }
     });
     void request(c.reader < reader);
   }
@@ -537,6 +604,7 @@ export function createSync(deps: SyncDeps) {
     stagingCtl?.abort();
     if (pushTimer) clearTimeout(pushTimer);
     if (pollTimer) clearInterval(pollTimer);
+    pushTimer = pollTimer = null;
     cleanups.splice(0).forEach((f) => f());
     flushWaiters();
   }
@@ -550,13 +618,19 @@ export function createSync(deps: SyncDeps) {
     }, delay);
   }
 
-  /** Run a cycle now and reject with its error (createSpace awaits its push this way). */
+  /** Resolves once every queued exclusive operation is done, with the session (null when not paired). */
+  async function ready(): Promise<Session | null> {
+    for (let t = adminTail; ; t = adminTail) {
+      await t;
+      if (t === adminTail) return current;
+    }
+  }
+
+  /** Run a cycle now; rejects with the cycle's SyncError (or why no cycle could run). */
   async function flush(): Promise<void> {
-    await request();
-    const st = store.getState().sync;
-    if (halted) throw new SyncError(halted);
-    if (!current) throw new SyncError("auth");
-    if ((st.phase === "error" || st.phase === "offline") && st.errorKind) throw new SyncError(st.errorKind);
+    const o = await request();
+    if (o === null) throw noCycleError();
+    if (!o.ok) throw o.error;
   }
 
   // ---- pairing operations ------------------------------------------------------------
@@ -578,7 +652,7 @@ export function createSync(deps: SyncDeps) {
     registries.clear();
     outbox.clear();
     persistOutbox();
-    publishOff();
+    publish({ ...SYNC_OFF });
   }
 
   function markAllDirty(): void {
@@ -587,31 +661,44 @@ export function createSync(deps: SyncDeps) {
     persistOutbox();
   }
 
-  /** First device: a new space with a fresh M; the push is AWAITED before a code may be shown (§5.6). */
+  const asSyncError = (e: unknown): SyncError => toSyncError(e);
+
+  /**
+   * First device (§5.6): a new space under a fresh M, every local doc marked
+   * dirty, and the first push AWAITED before a code may be shown. When the
+   * space was created but the push failed, the device stays paired (status
+   * shows the error) and this rejects with the push's SyncError.
+   */
   async function createSpace(): Promise<Session> {
-    const s = await exclusive(async () => {
-      guard();
-      if (corrupt) throw new SyncError("corrupt-creds");
-      if (creds) throw new SyncError("already-paired");
-      if (!cryptoOk()) throw new SyncError("unsupported");
-      const master = newMaster();
-      const keys = await keysFor(master);
-      const { space } = await transport.createSpace(keys.auth);
-      guard();
-      const next: Creds = { v: 2, space, master, cursor: 0, pairedAt: iso(), reader };
-      if (!saveCreds(storage, next, null)) {
-        halt("changed-elsewhere");
-        throw new SyncError("changed-elsewhere");
-      }
-      creds = next;
-      registries.reset(space);
-      registries.save();
-      markAllDirty();
-      current = makeSession(space, master, keys, epoch);
-      publish({ ...SYNC_OFF, phase: "syncing", paired: true, spaceId: space });
-      publishRegistry();
-      return current;
-    });
+    let s: Session;
+    try {
+      s = await exclusive(async () => {
+        guard();
+        if (corrupt) throw new SyncError("corrupt-creds");
+        if (creds) throw new SyncError("already-paired");
+        if (!cryptoOk()) throw new SyncError("unsupported");
+        cancelJoin();
+        const master = newMaster();
+        const keys = await keysFor(master);
+        const { space } = await transport.createSpace(keys.auth);
+        guard();
+        const next: Creds = { v: 2, space, master, cursor: 0, pairedAt: iso(), reader };
+        if (!saveCreds(storage, next, null)) {
+          halt("changed-elsewhere");
+          throw new SyncError("changed-elsewhere");
+        }
+        creds = next;
+        registries.reset(space);
+        registries.save();
+        markAllDirty();
+        current = makeSession(space, master, keys, epoch);
+        publish({ ...SYNC_OFF, phase: "syncing", paired: true, spaceId: space });
+        publishRegistry();
+        return current;
+      });
+    } catch (e) {
+      throw asSyncError(e);
+    }
     await flush();
     return current ?? s;
   }
@@ -647,18 +734,22 @@ export function createSync(deps: SyncDeps) {
       const keys = await keysFor(master);
       live();
       const session = makeSession(sp, master, keys, -1);
-      await transport.check(sp, keys.auth, ctl.signal);
+      try {
+        await transport.check(sp, keys.auth, ctl.signal);
+      } catch (e) {
+        // The space behind a freshly delivered box must exist: a 28000 here means the pairing went wrong.
+        if (e instanceof SyncError && e.kind === "auth") throw new SyncError("pair-failed", { cause: e, code: e.code });
+        throw e;
+      }
       live();
       const byKey = new Map<OutboxKey, Staged>();
       const skips: [string, Skip][] = [];
       let since = 0;
-      let rows = 0;
       for (;;) {
         const res = await transport.pull(sp, keys.auth, since, PULL_PAGE, ctl.signal);
         live();
         if (res.more && res.rev <= since) throw new SyncError("server", { code: "PULL_NO_PROGRESS" });
-        rows += res.docs.length;
-        const opened = await Promise.all(res.docs.map(async (w) => [w, await openDoc(session, w)] as const));
+        const opened = await openPage(session, res.docs);
         live();
         for (const [w, o] of opened) {
           if (o.ok) {
@@ -682,7 +773,7 @@ export function createSync(deps: SyncDeps) {
         latest: docs.reduce<string | null>((m, d) => (m === null || d.doc.updatedAt > m ? d.doc.updatedAt : m), null),
         skipped: skips.filter(([, s]) => s.why !== "newer-format").length,
         newerFormat: skips.some(([, s]) => s.why === "newer-format"),
-        empty: rows === 0,
+        empty: skips.length === 0 && docs.every((d) => d.doc.updatedAt <= SEED_TIME),
         rev: since,
       };
       staging = { session, keys, docs, skips, preview };
@@ -690,77 +781,96 @@ export function createSync(deps: SyncDeps) {
     } catch (e) {
       if (stagingCtl === ctl) stagingCtl = null;
       if (ctl.signal.aborted || isAbortError(e)) throw abortError();
-      throw toSyncError(e);
+      throw asSyncError(e);
     }
   }
 
   /** Phase 2 of joining: merge the staged docs, store the creds, mark only newer/unknown local docs dirty. */
-  async function commitJoin(): Promise<void> {
+  async function commitJoin(): Promise<Session> {
+    guard();
     const st = staging;
     if (!st) throw new SyncError("pair-failed");
-    await exclusive(async () => {
-      guard();
-      if (staging !== st) throw new SyncError("pair-failed");
-      if (creds) throw new SyncError("already-paired", { detail: creds.space === st.session.space ? "same-space" : null });
-      if (loadCreds(storage) !== null) {
-        halt("changed-elsewhere");
-        throw new SyncError("changed-elsewhere");
-      }
-      store.applyRemote(st.docs);
-      const next: Creds = { v: 2, space: st.session.space, master: st.session.master, cursor: st.preview.rev, pairedAt: iso(), reader };
-      if (!saveCreds(storage, next, null)) {
-        halt("changed-elsewhere");
-        throw new SyncError("changed-elsewhere");
-      }
-      creds = next;
-      staging = null;
-      stagingCtl = null;
-      registries.reset(next.space);
-      for (const [k, sk] of st.skips) registries.skip(k, sk);
-      registries.save();
-      // Dirty = local docs the space does not have, or has an older version of (tombstones included).
-      const stagedAt = new Map<string, string>(st.docs.map((d) => [keyOf(d.coll, d.doc.id), d.doc.updatedAt]));
-      const db = store.getState().db;
-      outbox.clear();
-      for (const key of allKeys(db)) {
-        const ref = parseKey(key)!;
-        const at = stagedAt.get(key);
-        const d = getDoc(db, ref.coll, ref.id);
-        if (d && (at === undefined || d.updatedAt > at)) outbox.add(key);
-      }
-      persistOutbox();
-      current = makeSession(next.space, next.master, st.keys, epoch);
-      publish({ ...SYNC_OFF, phase: "syncing", paired: true, spaceId: next.space });
-      publishRegistry();
-    });
-    void request();
+    try {
+      const s = await exclusive(async () => {
+        guard();
+        if (staging !== st) throw new SyncError("pair-failed");
+        if (creds) throw new SyncError("already-paired", { detail: creds.space === st.session.space ? "same-space" : null });
+        if (loadCreds(storage) !== null) {
+          halt("changed-elsewhere");
+          throw new SyncError("changed-elsewhere");
+        }
+        store.applyRemote(st.docs);
+        const next: Creds = { v: 2, space: st.session.space, master: st.session.master, cursor: st.preview.rev, pairedAt: iso(), reader };
+        if (!saveCreds(storage, next, null)) {
+          halt("changed-elsewhere");
+          throw new SyncError("changed-elsewhere");
+        }
+        creds = next;
+        staging = null;
+        stagingCtl = null;
+        registries.reset(next.space);
+        for (const [k, sk] of st.skips) registries.skip(k, sk);
+        registries.save();
+        // Dirty = local docs the space does not have, or has an older version of (tombstones included).
+        const stagedAt = new Map<string, string>(st.docs.map((d) => [keyOf(d.coll, d.doc.id), d.doc.updatedAt]));
+        const db = store.getState().db;
+        outbox.clear();
+        for (const key of allKeys(db)) {
+          const ref = parseKey(key)!;
+          const at = stagedAt.get(key);
+          const d = getDoc(db, ref.coll, ref.id);
+          if (d && (at === undefined || d.updatedAt > at)) outbox.add(key);
+        }
+        persistOutbox();
+        current = makeSession(next.space, next.master, st.keys, epoch);
+        publish({ ...SYNC_OFF, phase: "syncing", paired: true, spaceId: next.space });
+        publishRegistry();
+        return current;
+      });
+      void request();
+      return s;
+    } catch (e) {
+      throw asSyncError(e);
+    }
   }
 
-  /** Stop syncing on this device; `wipe` deletes the server copy first (must succeed). Local data stays. */
+  /**
+   * Stop syncing on this device. `wipe` first deletes the server copy, which
+   * must succeed (else this rejects and the device stays paired); a space that
+   * is already gone (28000) counts as deleted. Local data always stays.
+   */
   async function leave(wipe: boolean): Promise<void> {
-    await exclusive(async () => {
-      guard();
-      cancelJoin();
-      if (corrupt) {
-        clearCorruptCreds(storage);
-        corrupt = false;
-        registries.clear();
-        publishOff();
-        return;
-      }
-      if (!creds) {
-        publishOff();
-        return;
-      }
-      if (wipe) {
-        if (!cryptoOk()) throw new SyncError("unsupported");
-        const keys = await keysFor(creds.master);
+    try {
+      await exclusive(async () => {
         guard();
-        await transport.deleteSpace(creds.space, keys.auth);
-        guard();
-      }
-      forgetLocal();
-    });
+        cancelJoin();
+        if (corrupt) {
+          clearCorruptCreds(storage);
+          corrupt = false;
+          registries.clear();
+          publish({ ...SYNC_OFF });
+          return;
+        }
+        if (!creds) {
+          publish({ ...SYNC_OFF });
+          return;
+        }
+        if (wipe) {
+          if (!cryptoOk()) throw new SyncError("unsupported");
+          const keys = await keysFor(creds.master);
+          guard();
+          try {
+            await transport.deleteSpace(creds.space, keys.auth);
+          } catch (e) {
+            if (!(e instanceof SyncError && e.kind === "auth")) throw e;
+          }
+          guard();
+        }
+        forgetLocal();
+      });
+    } catch (e) {
+      throw asSyncError(e);
+    }
   }
 
   /** "Koppeling herstellen" (corrupt creds) and "Opnieuw koppelen" (auth): forget the creds, keep the data. */
@@ -774,85 +884,107 @@ export function createSync(deps: SyncDeps) {
    * space, then switch. Any failure deletes the new space and keeps the old creds.
    */
   async function rotate(): Promise<Session> {
-    const s = await exclusive(async () => {
-      guard();
-      if (!creds) throw new SyncError("auth");
-      if (!cryptoOk() || !current) throw new SyncError("unsupported");
-      if (env.online && !env.online()) throw new SyncError("offline");
-      const old = current;
-      const oldId = credsId(creds)!;
-      try {
-        await pullPhase(old, undefined, false);
-      } catch (e) {
-        throw e instanceof Stale ? new SyncError(halted ?? "changed-elsewhere") : toSyncError(e);
-      }
-      const master = newMaster();
-      const keys = await keysFor(master);
-      const { space } = await transport.createSpace(keys.auth);
-      const fresh = makeSession(space, master, keys, epoch);
-      let rev = 0;
-      const pushed = new Map<OutboxKey, string>();
-      try {
-        let batch: { key: OutboxKey; wire: WireDoc }[] = [];
-        let bytes = 2;
-        const send = async () => {
+    let result: Session;
+    try {
+      result = await exclusive(async () => {
+        guard();
+        if (!creds) throw new SyncError(corrupt ? "corrupt-creds" : "auth");
+        if (!cryptoOk()) throw new SyncError("unsupported");
+        if (!current) throw noCycleError();
+        if (env.online && !env.online()) throw new SyncError("offline");
+        const old = current;
+        const oldId = credsId(creds)!;
+        publish({ phase: "syncing" });
+        try {
+          await pullPhase(old, undefined, false);
+        } catch (e) {
+          throw e instanceof Stale ? new SyncError(halted ?? "changed-elsewhere") : e;
+        }
+        const master = newMaster();
+        const keys = await keysFor(master);
+        const { space } = await transport.createSpace(keys.auth);
+        const fresh = makeSession(space, master, keys, epoch);
+        let rev = 0;
+        const pushed = new Map<OutboxKey, string>();
+        const send = async (batch: PushItem[]) => {
           if (!batch.length) return;
           const res = await transport.push(space, keys.auth, batch.map((b) => b.wire));
           check(fresh);
+          if (res.results.length !== batch.length) throw new SyncError("server", { code: "PUSH_RESULTS" });
           res.results.forEach((r, i) => {
             if (r !== "ok") throw new SyncError(r === "clock" || r === "quota" ? r : "server", { code: `PUSH_${r}` });
             pushed.set(batch[i].key, batch[i].wire.updated_at);
           });
           rev = res.rev;
-          batch = [];
-          bytes = 2;
         };
-        for (const key of allKeys(store.getState().db)) {
-          const ref = parseKey(key)!;
-          const doc = canonicalDoc(ref);
-          if (!doc) continue;
-          const wire = await seal(fresh, ref.coll, toSynced(ref.coll, doc));
-          check(fresh);
-          if (wire.blob.length > MAX_BLOB) {
-            registries.setTooLarge(key, { coll: ref.coll, id: ref.id, title: titleOf(ref.coll, doc) });
-            continue;
+        try {
+          let batch: PushItem[] = [];
+          let bytes = 2;
+          for (const key of allKeys(store.getState().db)) {
+            const ref = parseKey(key)!;
+            const doc = canonicalDoc(ref);
+            if (!doc || doc.id !== ref.id) continue;
+            const synced = toSynced(ref.coll, doc);
+            let wire = await seal(fresh, ref.coll, synced);
+            check(fresh);
+            if (wire.blob.length > MAX_BLOB && synced.deletedAt && !synced.purged) wire = await seal(fresh, ref.coll, purgedForm(synced));
+            check(fresh);
+            if (wire.blob.length > MAX_BLOB) {
+              registries.setTooLarge(key, { coll: ref.coll, id: ref.id, title: titleOf(ref.coll, doc) });
+              continue;
+            }
+            const item: PushItem = { key, ref, wire, size: JSON.stringify(wire).length + 1 };
+            if (batch.length >= PUSH_MAX_ITEMS || (batch.length && bytes + item.size > PUSH_MAX_BYTES)) {
+              await send(batch);
+              batch = [];
+              bytes = 2;
+            }
+            batch.push(item);
+            bytes += item.size;
           }
-          const size = JSON.stringify(wire).length + 1;
-          if (batch.length >= PUSH_MAX_ITEMS || bytes + size > PUSH_MAX_BYTES) await send();
-          batch.push({ key, wire });
-          bytes += size;
+          await send(batch);
+          // Last chance to notice another window's change before the old space is deleted.
+          const stored = loadCreds(storage);
+          if (stored === "corrupt" || !sameId(credsId(stored), oldId)) {
+            halt("changed-elsewhere");
+            throw new Stale();
+          }
+          await transport.deleteSpace(old.space, old.auth);
+          check(fresh);
+        } catch (e) {
+          await transport.deleteSpace(space, keys.auth).catch(() => {});
+          if (e instanceof Stale) throw new SyncError(halted ?? "changed-elsewhere");
+          throw e;
         }
-        await send();
-        await transport.deleteSpace(old.space, old.auth);
-        check(fresh);
-      } catch (e) {
-        await transport.deleteSpace(space, keys.auth).catch(() => {});
-        if (e instanceof Stale) throw new SyncError(halted ?? "changed-elsewhere");
-        throw toSyncError(e);
-      }
-      const next: Creds = { v: 2, space, master, cursor: rev, pairedAt: iso(), reader };
-      if (!saveCreds(storage, next, oldId)) {
-        halt("changed-elsewhere");
-        throw new SyncError("changed-elsewhere");
-      }
-      creds = next;
-      current = fresh;
-      forgetKeys(oldId.master);
-      registries.reset(space, { tooLarge: true });
-      registries.save();
-      const db = store.getState().db;
-      for (const [key, at] of pushed) {
-        const ref = parseKey(key)!;
-        const d = getDoc(db, ref.coll, ref.id);
-        if (!d || d.updatedAt === at) outbox.delete(key);
-      }
-      persistOutbox();
-      publish({ phase: "idle", spaceId: space, errorKind: null, lastSyncAt: now() });
-      publishRegistry();
-      return fresh;
-    });
+        const next: Creds = { v: 2, space, master, cursor: rev, pairedAt: iso(), reader };
+        if (!saveCreds(storage, next, oldId)) {
+          // Another window changed the pairing while the old space was being deleted.
+          await transport.deleteSpace(space, keys.auth).catch(() => {});
+          halt("changed-elsewhere");
+          throw new SyncError("changed-elsewhere");
+        }
+        creds = next;
+        current = fresh;
+        forgetKeys(oldId.master);
+        registries.reset(space, { tooLarge: true });
+        registries.save();
+        const db = store.getState().db;
+        for (const [key, at] of pushed) {
+          const ref = parseKey(key)!;
+          const d = getDoc(db, ref.coll, ref.id);
+          if (!d || d.updatedAt === at) outbox.delete(key);
+        }
+        persistOutbox();
+        publish({ phase: "idle", spaceId: space, errorKind: null, lastSyncAt: now() });
+        publishRegistry();
+        return fresh;
+      });
+    } catch (e) {
+      void request(); // the old pairing keeps syncing (and restores the status)
+      throw asSyncError(e);
+    }
     void request();
-    return s;
+    return result;
   }
 
   return {
@@ -860,17 +992,19 @@ export function createSync(deps: SyncDeps) {
     stop,
     schedulePush,
     /** "Nu synchroniseren": run a cycle; never rejects (the outcome is in the store's sync status). */
-    syncNow: (): Promise<void> => request(),
-    /** Run a cycle and reject with a SyncError when it failed. */
+    syncNow: (): Promise<void> => request().then(() => undefined),
+    /** Run a cycle and reject with its SyncError. */
     flush,
-    /** Resolves with the session once the keys are derived (null when not paired). Pairing buttons await this. */
-    ready: (): Promise<Session | null> => readyP,
+    /** Resolves once start's key derivation and any running pairing operation are done: the session, or null. */
+    ready,
     /** The store's sync status. */
     status: (): SyncInfo => store.getState().sync,
-    /** The current session (null while unpaired, starting or stopped). */
+    /** The current session (null while unpaired, starting, broken or stopped). */
     session: (): Session | null => current,
-    /** The space id this device is paired with (also while starting). */
+    /** The space id this device is paired with (also while starting); null when unpaired or corrupt. */
     pairedSpace: (): string | null => creds?.space ?? null,
+    /** The transport (S3: `transport.client.rpc(...)` for the relay functions). */
+    transport,
     createSpace,
     prepareJoin,
     commitJoin,
@@ -880,11 +1014,13 @@ export function createSync(deps: SyncDeps) {
     rotate,
     /** Tests: resolves when no cycle and no exclusive operation is running or queued. */
     async idle(): Promise<void> {
-      for (let i = 0; i < 1000 && (loop || held > 0 || again); i++) {
+      for (let i = 0; i < 10_000; i++) {
+        if (!loop && held === 0 && !again) return;
         await adminTail;
-        await (loop ?? Promise.resolve());
+        await (loop ?? Promise.resolve()).catch(() => {});
         await new Promise((r) => setTimeout(r, 0));
       }
+      throw new Error("sync engine did not settle");
     },
   };
 }

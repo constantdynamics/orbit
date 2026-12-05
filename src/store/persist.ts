@@ -17,6 +17,7 @@ export const KEYS = {
   v1: "orbit:state:v1",
 } as const;
 
+const DOC_COLLS = ["tasks", "lists", "categories", "moments", "exceptions", "prepChecks", "dayPlans", "sessions"] as const;
 const DAY = 86_400_000;
 const TOMBSTONE_TTL = 30 * DAY;
 const HISTORY_TTL = 60 * DAY;
@@ -57,8 +58,9 @@ export function normalizeDb(raw: Partial<Collections> | null | undefined): Colle
     dayPlans: pick("dayPlans"),
     sessions: pick("sessions"),
     meta: {
-      settings: { ...base.meta.settings, ...(raw.meta?.settings ?? {}), ...normalizeSettings(raw.meta?.settings) },
-      timer: raw.meta?.timer ?? base.meta.timer,
+      // The singletons always carry their fixed ids (a doc keyed "settings" with another id could never sync).
+      settings: { ...base.meta.settings, ...(raw.meta?.settings ?? {}), ...normalizeSettings(raw.meta?.settings), id: "settings" },
+      timer: raw.meta?.timer && typeof raw.meta.timer === "object" ? { ...raw.meta.timer, id: "timer" } : base.meta.timer,
     },
   };
   return db;
@@ -115,14 +117,19 @@ export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()
   };
 }
 
-export type BootResult = { db: Collections; outbox: Set<OutboxKey>; migration: MigrationReport | null; fresh: boolean };
+/** `pruned`: housekeep changed the stored db (the caller should write it back). */
+export type BootResult = { db: Collections; outbox: Set<OutboxKey>; migration: MigrationReport | null; fresh: boolean; pruned: boolean };
 
 /** `paired`: whether this device has sync creds (decides how housekeep prunes). */
 export function loadLocal(opts: { paired?: boolean; now?: number } = {}): BootResult {
   const outbox = new Set<OutboxKey>(read<OutboxKey[]>(KEYS.outbox) ?? []);
   const stored = read<Stored>(KEYS.db);
   if (stored?.db) {
-    return { db: housekeep(normalizeDb(stored.db), outbox, opts.now ?? Date.now(), !!opts.paired), outbox, migration: null, fresh: false };
+    const db = normalizeDb(stored.db);
+    const before = outbox.size;
+    const kept = housekeep(db, outbox, opts.now ?? Date.now(), !!opts.paired);
+    const pruned = DOC_COLLS.some((c) => kept[c] !== db[c]) || outbox.size !== before;
+    return { db: kept, outbox, migration: null, fresh: false, pruned };
   }
   const v1 = read<unknown>(KEYS.v1);
   const migrated = v1 ? migrateV1(v1) : null;
@@ -135,9 +142,9 @@ export function loadLocal(opts: { paired?: boolean; now?: number } = {}): BootRe
     outbox.add("settings/settings");
     write(KEYS.db, { schema: SCHEMA_VERSION, db });
     write(KEYS.outbox, [...outbox]);
-    return { db, outbox, migration: migrated.report, fresh: false };
+    return { db, outbox, migration: migrated.report, fresh: false, pruned: false };
   }
-  return { db: emptyCollections(), outbox, migration: null, fresh: true };
+  return { db: emptyCollections(), outbox, migration: null, fresh: true, pruned: false };
 }
 
 /** Debounced writer for the db blob + outbox. */
