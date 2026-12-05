@@ -2,3 +2,80 @@
    Imported by src/app/globals.css into @layer components: Tailwind utilities win over
    these rules, and these rules win over Tailwind preflight. Use the kit tokens
    (var(--surface), var(--accent-soft), …); no coloured glows (DECISIONS 2). */
+
+/* ---- Screen order: quick add → planets → rows → hint → done ------------------ */
+.taken { display: flex; flex-direction: column; gap: 16px; }
+
+/* ---- Quick add (SPEC §5.13) --------------------------------------------------- */
+.quick-add { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.quick-label { font-size: 0.8125rem; font-weight: 500; line-height: 1.3; color: var(--text2); padding-left: 6px; }
+.quick-row { display: flex; align-items: center; gap: 14px; }
+.quick-input { flex: 1; min-width: 0; }
+/* 52px round mic in a dotted orbit (a crisp dotted ring, no glow). */
+.quick-mic { position: relative; display: inline-grid; place-items: center; width: 52px; height: 52px; flex: none; margin-right: 4px; padding: 0; border-radius: 999px; background-color: var(--surface2); border: 1px solid var(--line); color: var(--text); transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+.quick-mic::before { content: ""; position: absolute; inset: -6px; border-radius: 999px; border: 1.5px dotted var(--accent-line); pointer-events: none; }
+.quick-mic[aria-pressed="true"] { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.quick-mic[aria-pressed="true"]::before { border-color: var(--accent); animation: quick-orbit 6s linear infinite; }
+@keyframes quick-orbit { to { transform: rotate(360deg); } }
+@media (hover: hover) {
+  .quick-mic:not([aria-pressed="true"]):hover { border-color: var(--accent-line); }
+}
+.quick-note { margin: 0; padding-left: 6px; font-family: var(--font-body); font-size: 0.8125rem; line-height: 1.45; color: var(--text2); }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.quick-chip { gap: 6px; padding: 0 12px 0 8px; color: var(--text); }
+.quick-chip .ic { color: var(--text2); }
+
+/* ---- Lists as planets (SPEC §6b) ---------------------------------------------
+   Never a horizontal scroller: the chips wrap at every width. The two groups (smart,
+   own) are inline, so the chips flow on as one wrapping run instead of two stacked
+   blocks (saves two rows on a phone); the ring tells smart planets from own lists. */
+.planets { display: block; margin-bottom: -8px; line-height: 0; }
+.planet-row { display: inline; }
+.planets .chip { margin: 0 8px 8px 0; vertical-align: top; line-height: 1.2; }
+.chip.planet-chip { gap: 10px; padding: 0 16px 0 14px; font-weight: 600; max-width: 100%; }
+.planet-chip .planet-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.planet-chip .count { font-weight: 500; }
+.planet-done { display: inline-flex; align-items: center; gap: 2px; margin-left: -2px; color: var(--text2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] .planet-done { color: var(--on-accent); }
+/* "+ Lijst": an empty orbit — dashed outline, no fill. */
+.planets .chip.planet-new { background-color: transparent; border: 1px dashed var(--line-strong); color: var(--text2); }
+@media (hover: hover) {
+  .planets .chip.planet-new:hover { color: var(--text); border-color: var(--accent-line); }
+}
+
+/* ---- Task rows (SPEC §5.11) ----------------------------------------------------
+   A card per row, 8px apart. The row body stays opaque: swiping slides it off the
+   accent layer underneath. Works in any `.divide` wrapper (Taken, Vandaag). */
+.task-list { display: flex; flex-direction: column; gap: 8px; }
+.divide > .task-row + .task-row, .task-list.divide > * + * { border-top: 0; }
+.divide:not(.task-list) > .task-row + .task-row { margin-top: 8px; }
+.task-row { position: relative; overflow: hidden; border-radius: var(--r-row); isolation: isolate; }
+.task-swipe { position: absolute; inset: 0; display: flex; align-items: stretch; border-radius: inherit; background-color: var(--accent); color: var(--on-accent); }
+.task-swipe-action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 72px; padding: 0 10px; font-size: 0.8125rem; font-weight: 600; line-height: 1.2; }
+.task-row-body { position: relative; display: flex; align-items: center; gap: 4px; min-height: 64px; padding: 8px 16px 8px 6px; border-radius: var(--r-row); background-color: var(--row-bg, var(--surface)); border: 1px solid var(--line); }
+.task-row-body .check-hit { margin: 0; }
+.task-open { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 0 6px 4px; border: 0; background: transparent; color: inherit; text-align: left; border-radius: 12px; }
+.task-title { font-size: 1rem; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+.task-row[data-done] .task-title { color: var(--text3); text-decoration: line-through; }
+.task-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.8125rem; line-height: 1.35; color: var(--text2); }
+.task-meta-item { display: inline-flex; align-items: center; gap: 6px; }
+.task-flag { margin-left: 4px; }
+/* Inside a companion card the rows flatten to surface2 without a hairline (SPEC §9.2). */
+.is-companion:not(.panel-ground) .task-row-body { --row-bg: var(--surface2); border-color: var(--surface2); min-height: 56px; padding: 6px 12px 6px 4px; }
+.is-companion:not(.panel-ground) .task-row,
+.is-companion:not(.panel-ground) .task-row-body { border-radius: 20px; }
+.is-companion .task-title { font-size: 0.9375rem; }
+
+.task-group-label { padding-left: 6px; margin-bottom: 8px; }
+.swipe-hint { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding-top: 4px; font-size: 0.8125rem; line-height: 1.3; color: var(--text3); }
+
+/* "Vandaag gedaan" / "Afgevinkt": a pill summary that opens the done rows. */
+.task-done > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px 0 14px; border-radius: 999px; background-color: var(--surface); border: 1px solid var(--line); color: var(--text2); list-style: none; cursor: pointer; }
+.task-done > summary::-webkit-details-marker { display: none; }
+.task-done > .task-list { margin-top: 8px; }
+.is-companion:not(.panel-ground) .task-done > summary { background-color: var(--surface2); border-color: transparent; }
+
+/* ---- Task sheet ---------------------------------------------------------------- */
+.task-editor { display: flex; flex-direction: column; gap: 20px; outline: none; }
+.task-editor-title { display: flex; align-items: flex-start; gap: 6px; }
+.task-editor-title .check-hit { margin: 2px 0 0 -6px; }
