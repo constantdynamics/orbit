@@ -9,8 +9,8 @@
 // expires_at <= now() is "gone". Lifetime 10 min from open; join and deliver extend to
 // least(greatest(expires_at, now + 3 min), created_at + 15 min). expires_in = whole seconds, rounded up.
 // pair_open supersedes the space's other active rows, caps active rows at 100 and allocates a random free
-// lookup (≤ 50 tries); malformed parameters ⇒ 22023 (checked before the rate limits); peek + join share a
-// 300/10 min bucket, open has 60/h. Every A statement also filters on the caller's space. Deleting a space
+// lookup (≤ 50 tries); malformed parameters ⇒ 22023 (checked before the rate limits); peek + join calls that
+// find no row share a 300/10 min bucket, calls that find a row count only against that row (20 tries); open has 60/h. Every A statement also filters on the caller's space. Deleting a space
 // cascades to its rows.
 import { CODE_ALPHABET } from "../pairing/code";
 import { type FakeServer, PgError } from "./fakeServer";
@@ -28,6 +28,8 @@ export type FakePairing = {
   state: PairState;
   createdAt: number;
   expiresAt: number;
+  /** pair_peek + pair_join calls that found this row. */
+  tries: number;
 };
 
 const MIN = 60_000;
@@ -44,7 +46,7 @@ export type FakeRelay = {
   readonly rows: Map<string, FakePairing>;
   /** Force the next lookups pair_open allocates (tests). */
   nextLookups: string[];
-  readonly limits: { openPerHour: number; lookupPer10Min: number; active: number };
+  readonly limits: { openPerHour: number; lookupPer10Min: number; triesPerLookup: number; active: number };
 };
 
 function randomLookup(): string {
@@ -55,7 +57,7 @@ function randomLookup(): string {
 
 export function installRelay(server: FakeServer): FakeRelay {
   const rows = new Map<string, FakePairing>();
-  const relay: FakeRelay = { rows, nextLookups: [], limits: { openPerHour: 60, lookupPer10Min: 300, active: 100 } };
+  const relay: FakeRelay = { rows, nextLookups: [], limits: { openPerHour: 60, lookupPer10Min: 300, triesPerLookup: 20, active: 100 } };
   const now = () => server.now();
   const expired = (p: FakePairing) => p.expiresAt <= now();
   const expiresIn = (p: FakePairing) => Math.max(0, Math.ceil((p.expiresAt - now()) / 1000));
@@ -70,6 +72,16 @@ export function installRelay(server: FakeServer): FakeRelay {
   const need = (v: unknown, re: RegExp, max?: number): string => {
     if (typeof v !== "string" || !re.test(v) || (max !== undefined && v.length > max)) throw new PgError("22023");
     return v;
+  };
+  /** A lookup that found nothing: the global bucket. */
+  const miss = () => {
+    server.rateLimit("pair_lookup", relay.limits.lookupPer10Min, 10 * MIN);
+    return gone();
+  };
+  /** A lookup that found row p: only p's own budget (a refused call does not count). */
+  const hit = (p: FakePairing) => {
+    if (p.tries + 1 > relay.limits.triesPerLookup) throw new PgError("OR429");
+    p.tries++;
   };
   /** A's view: only a live row of the caller's own space. */
   const mine = (spaceId: string, lookup: string) => {
@@ -93,7 +105,7 @@ export function installRelay(server: FakeServer): FakeRelay {
     }
     if (!lookup) throw new PgError("OR429");
     const t = now();
-    rows.set(lookup, { lookup, spaceId: sp.id, nonce, msgA, msgB: null, tagB: null, box: null, state: "open", createdAt: t, expiresAt: t + 10 * MIN });
+    rows.set(lookup, { lookup, spaceId: sp.id, nonce, msgA, msgB: null, tagB: null, box: null, state: "open", createdAt: t, expiresAt: t + 10 * MIN, tries: 0 });
     return { lookup, expires_in: 600 };
   });
 
@@ -141,10 +153,10 @@ export function installRelay(server: FakeServer): FakeRelay {
 
   server.define("orbit2_pair_peek", ["p_lookup"], async (a) => {
     const lookup = need(a.p_lookup, LOOKUP_RE);
-    server.rateLimit("pair_lookup", relay.limits.lookupPer10Min, 10 * MIN);
     purge();
     const p = rows.get(lookup);
-    if (!p || p.state !== "open" || expired(p)) return gone();
+    if (!p || p.state !== "open" || expired(p)) return miss();
+    hit(p);
     return { state: "open", nonce: p.nonce, msg_a: p.msgA, expires_in: expiresIn(p) };
   });
 
@@ -153,10 +165,10 @@ export function installRelay(server: FakeServer): FakeRelay {
     const nonce = need(a.p_nonce, NONCE_RE);
     const msgB = need(a.p_msg_b, MSG_RE);
     const tagB = need(a.p_tag_b, TAG_RE);
-    server.rateLimit("pair_lookup", relay.limits.lookupPer10Min, 10 * MIN);
     const p = rows.get(lookup);
-    if (!p || expired(p) || p.nonce !== nonce) return gone();
+    if (!p || expired(p) || p.nonce !== nonce) return miss();
     if (p.state === "open") {
+      hit(p);
       p.state = "joined";
       p.msgB = msgB;
       p.tagB = tagB;
@@ -164,8 +176,11 @@ export function installRelay(server: FakeServer): FakeRelay {
       return live(p);
     }
     // Idempotent retry: same lookup + nonce already holding the same msg_b and tag_b.
-    if (p.msgB === msgB && p.tagB === tagB && (p.state === "joined" || p.state === "delivered" || p.state === "fetched" || p.state === "rejected")) return live(p);
-    return gone();
+    if (p.msgB === msgB && p.tagB === tagB && (p.state === "joined" || p.state === "delivered" || p.state === "fetched" || p.state === "rejected")) {
+      hit(p);
+      return live(p);
+    }
+    return miss();
   });
 
   server.define("orbit2_pair_fetch", ["p_lookup", "p_msg_b"], async (a) => {

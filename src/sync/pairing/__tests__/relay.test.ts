@@ -155,6 +155,29 @@ describe("fake relay (§6.3 semantics) through the relay client", () => {
     await relay.open(a.space, a.auth, b(16), b(32));
     expect(await kind(relay.open(a.space, a.auth, b(16), b(32)))).toBe("rate");
   });
+
+  it("lookups that miss use the global bucket; hits only the row's own budget (a flood never blocks the right code)", async () => {
+    const { fake, relay, space } = await setup();
+    const a = await space();
+    fake.nextLookups.push("ABC");
+    const [nonce, msgA, msgB, tagB] = [b(16), b(32), b(32), b(64)];
+    await relay.open(a.space, a.auth, nonce, msgA);
+    fake.limits.lookupPer10Min = 3;
+    for (let i = 0; i < 3; i++) await relay.peek("ZZZ");
+    expect(await kind(relay.peek("ZZZ"))).toBe("rate");
+    expect(await kind(relay.join("ZZZ", nonce, msgB, tagB))).toBe("rate");
+    // The device with the right code still gets through.
+    expect(await relay.peek("ABC")).toMatchObject({ state: "open" });
+    expect(await relay.join("ABC", nonce, msgB, tagB)).toMatchObject({ state: "joined" });
+    expect(await relay.join("ABC", nonce, msgB, tagB)).toMatchObject({ state: "joined" }); // idempotent retry
+    expect(fake.rows.get("ABC")!.tries).toBe(3);
+    // A wrong nonce is a miss; hits on one row are capped.
+    expect(await kind(relay.join("ABC", b(16), msgB, tagB))).toBe("rate");
+    fake.limits.triesPerLookup = 4;
+    await relay.join("ABC", nonce, msgB, tagB);
+    expect(await kind(relay.join("ABC", nonce, msgB, tagB))).toBe("rate");
+    expect(fake.rows.get("ABC")!.tries).toBe(4);
+  });
 });
 
 describe("relay client validation", () => {

@@ -124,12 +124,14 @@ only in state `joined`. Unknown, expired or another space's lookup ⇒ `{"state"
 B (anonymous):
 
 `orbit2_pair_peek(p_lookup text) → {"state":"open", "nonce", "msg_a", "expires_in"} | {"state":"gone"}`
-- Rate-limited and purges expired rows. Only rows in state `open` that have not expired are shown. Peek consumes
-  nothing.
+- Purges expired rows. Only rows in state `open` that have not expired are shown. Peek consumes nothing.
+- Rate limits: a call that finds no such row counts against the global `pair_lookup` bucket (300 per 10 minutes,
+  guarding the 32 768 lookups against enumeration); a call that finds one counts only against that row's own
+  `tries` (20). A flood of misses therefore never blocks a device that has the right code.
 
 `orbit2_pair_join(p_lookup text, p_nonce text, p_msg_b text, p_tag_b text) → {"state", "expires_in"} | {"state":"gone"}`
-- Rate-limited, in the same bucket as peek. An atomic update on `lookup + nonce + state = 'open' + not expired` sets
-  the state to `joined` (with the extension).
+- Rate-limited like peek: misses (`gone`) in the global bucket, hits against the row's `tries`. An atomic update on
+  `lookup + nonce + state = 'open' + not expired` sets the state to `joined` (with the extension).
 - If no row was updated but the same lookup + nonce already holds the same `msg_b` and `tag_b` in state
   `joined | delivered | fetched | rejected`, that state is returned (idempotent retry). Anything else ⇒ `gone`.
   B never sees `superseded`/`closed`; those are `gone` to B.
@@ -151,7 +153,8 @@ call rolls back its own increment, so a counter stops at its cap. Per-IP limitin
 |--------------------------|--------------|---------|
 | `create_space_per_hour`  | 30           | `orbit2_create_space`, all callers |
 | `pair_open_per_hour`     | 60           | `orbit2_pair_open`, all callers |
-| `pair_lookup_per_10min`  | 300          | `orbit2_pair_peek` + `orbit2_pair_join` together |
+| `pair_lookup_per_10min`  | 300          | `orbit2_pair_peek` + `orbit2_pair_join` calls that find no row |
+| `pair_tries_per_lookup`  | 20           | `orbit2_pair_peek` + `orbit2_pair_join` calls that find one pairing row |
 | `active_pairings`        | 100          | rows in open/joined/delivered that have not expired, all spaces |
 | `space_max_docs`         | 20 000       | documents per space |
 | `space_max_bytes`        | 16 777 216   | storage per space (16 MiB) |
@@ -194,6 +197,12 @@ Everything here runs in the Supabase SQL editor (role `postgres`); API roles can
   select * from orbit2.admin_spaces(20);           -- space, docs, bytes, storage, created_at, last_seen_at
   select orbit2.admin_delete_space('<space uuid>'); -- {"deleted": true, "docs": n, "bytes": n}; keeps totals exact
   ```
+- **create_space flood** (new pairings and "Maak een nieuwe sleutel" answer "Even te veel pogingen"): the 30/hour limit
+  is global by design (no per-IP limits). Accepted risk: syncing of existing spaces is never affected. During an
+  attack raise it temporarily, and lower it again afterwards:
+  `update orbit2.limits set value = 300 where name = 'create_space_per_hour';`
+- **Lookup flood**: misses of `pair_peek`/`pair_join` fill the global `pair_lookup` bucket, but a device that has the
+  right code is never blocked by it (hits count per pairing row).
 
 ## Platform facts (checked against Supabase docs and the project, read-only)
 

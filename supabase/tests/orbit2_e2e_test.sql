@@ -742,6 +742,51 @@ begin
   raise notice 'PASS: 9b active-pairing cap and lookup exhaustion';
 end $$;
 
+-- 9c. Lookups that find nothing use the global bucket; lookups that find a row use only that row's own budget. So an
+--     anonymous flood of misses never locks out a device that has the right code.
+do $$
+declare s uuid; a text := t.auth(84); l text; miss text; r jsonb; i int;
+begin
+  perform t.reset();
+  delete from orbit2.pairings where true;
+  s := t.space(84);
+  l := public.orbit2_pair_open(s, a, t.nonce(1), t.msg(1))::jsonb ->> 'lookup';
+  miss := case when l = 'ZZZ' then 'YYY' else 'ZZZ' end;
+  for i in 1 .. 300 loop
+    perform public.orbit2_pair_peek(miss);
+  end loop;
+  assert t.err(format('select public.orbit2_pair_peek(%L)', miss)) = 'OR429', 'misses: global bucket full';
+  assert t.err(format('select public.orbit2_pair_join(%L, %L, %L, %L)', miss, t.nonce(1), t.msg(2), t.tag(2))) = 'OR429',
+    'join miss: global bucket';
+  -- the right code still works
+  r := public.orbit2_pair_peek(l)::jsonb;
+  assert r ->> 'state' = 'open', 'peek hit with a full global bucket: ' || r::text;
+  r := public.orbit2_pair_join(l, t.nonce(1), t.msg(2), t.tag(2))::jsonb;
+  assert r ->> 'state' = 'joined', 'join hit with a full global bucket: ' || r::text;
+  r := public.orbit2_pair_join(l, t.nonce(1), t.msg(2), t.tag(2))::jsonb;
+  assert r ->> 'state' = 'joined', 'idempotent join retry: ' || r::text;
+  assert (select tries from orbit2.pairings where lookup = l) = 3, 'hits count on the row';
+  assert (select n from orbit2.counters where bucket = 'pair_lookup') = 300, 'hits never touch the global bucket';
+  -- a wrong nonce, or a peek of a row that is no longer open, is a miss
+  assert t.err(format('select public.orbit2_pair_join(%L, %L, %L, %L)', l, t.nonce(9), t.msg(3), t.tag(3))) = 'OR429',
+    'wrong nonce is a miss';
+  assert t.err(format('select public.orbit2_pair_peek(%L)', l)) = 'OR429', 'peek of a joined row is a miss';
+  -- hits on one row are capped
+  update orbit2.limits set value = 5 where name = 'pair_tries_per_lookup';
+  perform public.orbit2_pair_join(l, t.nonce(1), t.msg(2), t.tag(2));
+  perform public.orbit2_pair_join(l, t.nonce(1), t.msg(2), t.tag(2));
+  assert t.err(format('select public.orbit2_pair_join(%L, %L, %L, %L)', l, t.nonce(1), t.msg(2), t.tag(2))) = 'OR429',
+    'per-lookup cap';
+  assert (select tries from orbit2.pairings where lookup = l) = 5, 'a refused call rolls back its own try';
+  assert (select state from orbit2.pairings where lookup = l) = 'joined';
+  -- a fresh code (new row) has its own budget
+  l := public.orbit2_pair_open(s, a, t.nonce(2), t.msg(4))::jsonb ->> 'lookup';
+  assert public.orbit2_pair_peek(l)::jsonb ->> 'state' = 'open', 'new row, new budget';
+  perform t.reset();
+  delete from orbit2.pairings where true;
+  raise notice 'PASS: 9c lookup misses vs hits';
+end $$;
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- 10. Relay state machine: happy path with idempotent retries, wrong nonce / msg_b / box, cross-space attempts
 -- ---------------------------------------------------------------------------------------------------------------

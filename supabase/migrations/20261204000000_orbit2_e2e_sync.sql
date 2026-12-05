@@ -82,6 +82,7 @@ create index if not exists docs_space_rev on orbit2.docs (space_id, rev);
 
 create table if not exists orbit2.pairings (
   lookup     text primary key check (lookup ~ '^[A-HJ-NP-Z2-9]{3}$'),
+  tries      int not null default 0,                 -- pair_peek + pair_join calls that found this row
   space_id   uuid not null references orbit2.spaces (id) on delete cascade,
   nonce      text not null check (nonce ~ '^[A-Za-z0-9_-]{22}$'),
   msg_a      text not null check (msg_a ~ '^[A-Za-z0-9_-]{43}$'),
@@ -92,6 +93,7 @@ create table if not exists orbit2.pairings (
   created_at timestamptz not null default now(),
   expires_at timestamptz not null
 );
+alter table orbit2.pairings add column if not exists tries int not null default 0;
 create index if not exists pairings_space on orbit2.pairings (space_id);
 create index if not exists pairings_expires on orbit2.pairings (expires_at);
 
@@ -130,7 +132,8 @@ create table if not exists orbit2.limits (
 insert into orbit2.limits (name, value) values
   ('create_space_per_hour',   30),
   ('pair_open_per_hour',      60),
-  ('pair_lookup_per_10min',  300),        -- pair_peek + pair_join together
+  ('pair_lookup_per_10min',  300),        -- pair_peek + pair_join that find no row
+  ('pair_tries_per_lookup',   20),        -- pair_peek + pair_join that find one pairing row
   ('active_pairings',        100),
   ('space_max_docs',       20000),
   ('space_max_bytes',   16777216),        -- 16 MiB of storage per space
@@ -248,6 +251,9 @@ revoke all on function orbit2.parse_ts(text) from public, anon, authenticated;
 -- ---------------------------------------------------------------------------------------------------------------
 
 -- orbit2_create_space(p_auth) → {space}
+-- The 30/hour limit is global (no per-IP limits, PROTOCOL §4): an anonymous caller can use it up, which blocks new
+-- pairings and key rotation (never sync of existing spaces) while the attack lasts. Accepted risk; during an attack
+-- an operator can raise it: update orbit2.limits set value = 300 where name = 'create_space_per_hour';
 create or replace function public.orbit2_create_space(p_auth text)
 returns json language plpgsql security definer set search_path = '' set statement_timeout = '15s' as $$
 declare
@@ -597,6 +603,9 @@ begin
 end $$;
 
 -- B: orbit2_pair_peek(p_lookup) → {state: "open", nonce, msg_a, expires_in} | {state: "gone"}
+-- Rate limits: a call that finds no row counts against the global 'pair_lookup' bucket (this guards the small lookup
+-- space against enumeration); a call that finds a row counts only against that row's own `tries`. So flooding the
+-- global bucket with misses never blocks a device that has the right code.
 create or replace function public.orbit2_pair_peek(p_lookup text)
 returns json language plpgsql security definer set search_path = '' set statement_timeout = '15s' as $$
 declare r record;
@@ -604,12 +613,16 @@ begin
   if p_lookup is null or p_lookup !~ '^[A-HJ-NP-Z2-9]{3}$' then
     raise sqlstate '22023' using message = 'orbit2: p_lookup';
   end if;
-  perform orbit2.rate_bump('pair_lookup', interval '10 minutes', orbit2.lim('pair_lookup_per_10min'));
   perform orbit2.purge_pairings();
-  select nonce, msg_a, expires_at into r from orbit2.pairings
-   where lookup = p_lookup and state = 'open' and expires_at > now();
+  update orbit2.pairings set tries = tries + 1
+   where lookup = p_lookup and state = 'open' and expires_at > now()
+  returning nonce, msg_a, expires_at, tries into r;
   if not found then
+    perform orbit2.rate_bump('pair_lookup', interval '10 minutes', orbit2.lim('pair_lookup_per_10min'));
     return json_build_object('state', 'gone');
+  end if;
+  if r.tries > orbit2.lim('pair_tries_per_lookup') then
+    raise sqlstate 'OR429' using message = 'orbit2: too many tries for this lookup';
   end if;
   return json_build_object('state', 'open', 'nonce', r.nonce, 'msg_a', r.msg_a,
                            'expires_in', orbit2.secs_left(r.expires_at));
@@ -627,22 +640,27 @@ begin
      or p_tag_b is null or p_tag_b !~ '^[A-Za-z0-9_-]{86}$' then
     raise sqlstate '22023' using message = 'orbit2: pair_join params';
   end if;
-  perform orbit2.rate_bump('pair_lookup', interval '10 minutes', orbit2.lim('pair_lookup_per_10min'));
+  -- Rate limits as in pair_peek: misses count globally, hits against the row's own `tries`.
   update orbit2.pairings
-     set msg_b = p_msg_b, tag_b = p_tag_b, state = 'joined',
+     set msg_b = p_msg_b, tag_b = p_tag_b, state = 'joined', tries = tries + 1,
          expires_at = least(greatest(expires_at, now() + interval '3 minutes'), created_at + interval '15 minutes')
    where lookup = p_lookup and nonce = p_nonce and state = 'open' and expires_at > now()
-  returning state, expires_at into r;
+  returning state, expires_at, tries into r;
   if not found then
     -- idempotent retry: the same lookup + nonce already holds this msg_b and tag_b
-    select state, expires_at into r from orbit2.pairings
+    update orbit2.pairings set tries = tries + 1
      where lookup = p_lookup and nonce = p_nonce and msg_b = p_msg_b and tag_b = p_tag_b
-       and state in ('joined', 'delivered', 'fetched', 'rejected') and expires_at > now();
+       and state in ('joined', 'delivered', 'fetched', 'rejected') and expires_at > now()
+    returning state, expires_at, tries into r;
   end if;
-  if found then
-    return json_build_object('state', r.state, 'expires_in', orbit2.secs_left(r.expires_at));
+  if not found then
+    perform orbit2.rate_bump('pair_lookup', interval '10 minutes', orbit2.lim('pair_lookup_per_10min'));
+    return json_build_object('state', 'gone');
   end if;
-  return json_build_object('state', 'gone');
+  if r.tries > orbit2.lim('pair_tries_per_lookup') then
+    raise sqlstate 'OR429' using message = 'orbit2: too many tries for this lookup';
+  end if;
+  return json_build_object('state', r.state, 'expires_in', orbit2.secs_left(r.expires_at));
 end $$;
 
 -- B: orbit2_pair_fetch(p_lookup, p_msg_b) → {state: "fetched", box, expires_in} | {state: "joined"|"rejected",
