@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, daysBetween, formatDayMonth, fromMin, isoWeek, startOfWeek } from "@/domain/dates";
+import { DEFAULT_FREE_DAYS, freeDaysBetween } from "@/domain/freedays";
 import type { DateKey, Weekday } from "@/domain/types";
 import { useDb, useNow, useToday } from "@/store/hooks";
 import { occurrencesRange } from "@/store/selectors";
@@ -35,6 +36,8 @@ export function Week({ compact }: { compact?: boolean }) {
   const days = useMemo(() => daysBetween(weekStart, addDays(weekStart, compact || span === "7" ? 6 : 4)), [weekStart, span, compact]);
   const occ = useMemo(() => occurrencesRange(db, weekStart, addDays(weekStart, 6)), [db, weekStart]);
   const { blocks, allDay } = useMemo(() => weekBlocks(db, days, occ), [db, days, occ]);
+  const freeDays = db.meta.settings.freeDays;
+  const free = useMemo(() => freeDaysBetween(days[0], days[days.length - 1], freeDays ?? DEFAULT_FREE_DAYS), [days, freeDays]);
 
   const summary = useMemo(() => {
     const per = new Map<string, { name: string; color: string; min: number; n: number }>();
@@ -81,6 +84,7 @@ export function Week({ compact }: { compact?: boolean }) {
       hourPx={compact ? 34 : 30}
       compact={compact}
       onOpen={setOpenOcc}
+      free={free}
       onEmpty={
         compact
           ? undefined

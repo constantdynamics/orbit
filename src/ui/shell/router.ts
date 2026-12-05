@@ -5,6 +5,7 @@
 //   #/vandaag  #/week  #/planning  #/taken/list-werk  #/meer/sync  #/koppel?s=…&k=…
 import { useSyncExternalStore } from "react";
 import type { TabId } from "@/domain/types";
+import { captureWeekLink } from "./weekLink";
 
 export type Route = { path: string; tab: TabId; sub: string[]; query: URLSearchParams };
 
@@ -29,6 +30,7 @@ export function parseRoute(hash: string): Route {
   return { path: `/${[tab, ...sub].join("/")}`, tab, sub, query };
 }
 
+captureWeekLink();
 let current: Route = parseRoute(typeof window === "undefined" ? "" : window.location.hash);
 const listeners = new Set<() => void>();
 

@@ -70,7 +70,7 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
     <div className="flex flex-col gap-5">
       <div className="flex items-start gap-3.5">
         <span className="plan-tile" style={{ ["--cat" as string]: occ.color } as CSSProperties} aria-hidden="true">
-          <Icon name={occ.icon ?? cat?.icon ?? "calendar-blank"} size={24} />
+          {occ.icon ? <Icon name={occ.icon} size={24} /> : <Planet color={occ.color} size={12} />}
         </span>
         <div className="min-w-0 flex flex-col gap-0.5">
           <p className="m-0 text-base font-semibold">{longDate.charAt(0).toUpperCase() + longDate.slice(1)}</p>
@@ -161,7 +161,7 @@ function Details({ occ, onEdit, onClose }: { occ: Occurrence; onEdit: () => void
             variant="primary"
             icon="play"
             onClick={() => {
-              actions.startTimer({ label: occ.title, minutes: Math.min(durationMin, Math.max(5, Math.round((occ.endMs - Math.max(Date.now(), occ.startMs)) / 60_000))) || settings.focusMinutes, occurrenceKey: occ.key, icon: occ.icon ?? cat?.icon ?? "timer" });
+              actions.startTimer({ label: occ.title, minutes: Math.min(durationMin, Math.max(5, Math.round((occ.endMs - Math.max(Date.now(), occ.startMs)) / 60_000))) || settings.focusMinutes, occurrenceKey: occ.key, icon: occ.icon ?? "timer" });
               onClose();
             }}
           >

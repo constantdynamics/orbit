@@ -21,7 +21,8 @@ export type DayItem = {
   time: string;
   title: string;
   meta: string;
-  icon: string;
+  /** null = "Geen icoon" (an agenda block without icon): the timeline draws a planet dot. */
+  icon: string | null;
   /** Hex (occurrence / category colour) or null = accent. */
   color: string | null;
   routine?: boolean;
@@ -81,7 +82,7 @@ export function buildDayItems(i: DayInput): DayItem[] {
       time: `${o.start}–${o.end}`,
       title: o.title,
       meta: [o.kind === "routine" ? "Vast" : "Afspraak", p.total ? `voorbereiding ${p.done}/${p.total}` : null, o.changed ? "aangepast" : null].filter(Boolean).join(" · "),
-      icon: o.icon ?? "calendar-blank",
+      icon: o.icon,
       color: o.color,
       routine: o.kind === "routine",
       changed: o.changed,

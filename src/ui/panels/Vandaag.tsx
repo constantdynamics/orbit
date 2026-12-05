@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { formatLong, greeting, toMin } from "@/domain/dates";
+import { DEFAULT_FREE_DAYS, freeDayLabel, freeDayOn } from "@/domain/freedays";
 import { compareTasks, isOpen } from "@/domain/tasks";
 import { actions } from "@/store/actions";
 import { useNow, useSettings } from "@/store/hooks";
@@ -76,12 +77,19 @@ export function Vandaag({ companion }: { companion?: boolean }) {
 
   const ctx: RowContext = { today, showList: true, showDue: false, lists: db.lists };
   const date = formatLong(today);
+  const freeDays = db.meta.settings.freeDays;
+  const freeDay = useMemo(() => freeDayOn(today, freeDays ?? DEFAULT_FREE_DAYS), [today, freeDays]);
   const compact = columns > 1;
   return (
     <Panel
       companion={companion}
       className="panel-ground today-panel"
-      eyebrow={date[0].toUpperCase() + date.slice(1)}
+      eyebrow={
+        <>
+          {date[0].toUpperCase() + date.slice(1)}
+          {freeDay ? <span className="today-free">{freeDayLabel(freeDay)}</span> : null}
+        </>
+      }
       title={greeting(now)}
       actions={<IconButton icon="plus" label="Snel toevoegen" tonal size={22} className="today-add" aria-haspopup="dialog" onClick={() => setAdding(true)} />}
     >

@@ -85,11 +85,14 @@ export function Planning({ companion }: { companion?: boolean }) {
   );
 }
 
-/** 48px round tile with a crisp ring in the category colour and a line icon in the accent. */
-function ActivityTile({ icon, color }: { icon: string; color: string }) {
+/**
+ * 48px round tile with a crisp ring in the category colour and a line icon in the accent;
+ * a block without icon ("Geen icoon") gets a planet dot in its colour.
+ */
+function ActivityTile({ icon, color }: { icon: string | null; color: string }) {
   return (
     <span className="plan-tile" style={{ ["--cat" as string]: color } as CSSProperties} aria-hidden="true">
-      <Icon name={icon} size={24} />
+      {icon ? <Icon name={icon} size={24} /> : <Planet color={color} size={12} />}
     </span>
   );
 }
@@ -106,7 +109,7 @@ function PrepCard({ occ, today, nowMs, onOpen, onEdit }: { occ: Occurrence; toda
   return (
     <Card aria-label={`${occ.title}, ${whenLabel(occ, today)}`} className="plan-card">
       <div className="flex items-center gap-3.5">
-        <ActivityTile icon={occ.icon ?? "calendar-blank"} color={occ.color} />
+        <ActivityTile icon={occ.icon} color={occ.color} />
         <button type="button" className="flex-1 min-w-0 min-h-11 text-left bg-transparent border-0 p-0" onClick={onOpen}>
           <span className="block text-xl font-semibold leading-tight truncate">{occ.title}</span>
           <span className="block mt-0.5 text-sm text-text2 tnum">{whenLabel(occ, today)}</span>

@@ -128,3 +128,6 @@ button.jd-main { cursor: pointer; border-radius: 12px; }
   .today-day.is-compact .jd-title { font-size: 0.9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .today-day.is-compact .jd-meta { display: none; }
 }
+
+/* Free day next to the date (DECISIONS 23): a quiet outlined tag, no fill, no glow. */
+.today-free { display: inline-block; margin-left: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 0.8125rem; font-weight: 500; line-height: 1.5; color: var(--text2); vertical-align: 1px; white-space: nowrap; }
