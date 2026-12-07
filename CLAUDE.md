@@ -53,3 +53,11 @@ number** in the app. This is the agreed approach — follow it on every change:
 
 - `npx tsc --noEmit` — typecheck must pass.
 - `npm run build` — the static export must succeed.
+
+## GitHub Actions storage (free plan: 0.5 GB)
+
+The free Actions storage is small and has filled up before, turning every build red. So:
+
+- Give **every** `actions/upload-artifact` a `retention-days` (default 1; at most 14 for something truly needed). Never leave the 90-day default.
+- Upload only what is needed (test reports, an APK), not build folders, caches or logs.
+- If a run fails with "Artifact storage quota has been hit", delete old artifacts (Actions, three dots on a run, "Delete all logs and artifacts") or ask the owner; it is not a code bug.
