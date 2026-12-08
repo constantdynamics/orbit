@@ -11,7 +11,7 @@ import { captureWeekLink } from "./weekLink";
 
 export type Route = { path: string; tab: TabId; sub: string[]; query: URLSearchParams };
 
-const TAB_IDS: TabId[] = ["vandaag", "week", "planning", "taken", "lijsten", "focus", "instellingen", "meer"];
+const TAB_IDS: TabId[] = ["vandaag", "week", "planning", "taken", "lijsten", "focus", "notities", "doelen", "instellingen", "meer"];
 
 let firstTab: TabId = "vandaag";
 /** The first tab in the user's nav; "#/" and unknown routes land there. */

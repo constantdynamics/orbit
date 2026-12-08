@@ -6,6 +6,8 @@
 @import "../ui/tasks/tasks.css" layer(components);
 @import "../ui/agenda/agenda.css" layer(components);
 @import "../ui/settings/settings.css" layer(components);
+@import "../ui/notes/notes.css" layer(components);
+@import "../ui/goals/goals.css" layer(components);
 
 /* ---------------------------------------------------------------------------
    Orbit v2 "Planetarium" design tokens. Values are written at runtime by

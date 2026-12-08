@@ -7,8 +7,8 @@ import { emptyCollections, SEED_TIME } from "@/domain/seed";
 import type { Collections } from "@/domain/types";
 import { KEYS } from "@/store/persist";
 import { type AnyDoc, createStore, type OutboxKey, type Store } from "@/store/store";
-import { randomBytes, toB64u } from "../bytes";
-import { open as openWire, opaqueKey, seal } from "../codec";
+import { concat, randomBytes, toB64u, utf8 } from "../bytes";
+import { aadFor, KNOWN, open as openWire, opaqueKey, seal } from "../codec";
 import { createSync, type SyncDeps } from "../engine";
 import { SyncError } from "../errors";
 import { newMaster, type Session } from "../keys";
@@ -28,6 +28,7 @@ type DeviceOpts = {
   window?: EventTarget;
   transport?: Transport;
   reader?: number;
+  known?: number;
   open?: SyncDeps["open"];
   online?: () => boolean;
   /** Reuse a store + outbox (an app update on the same device). */
@@ -57,13 +58,14 @@ function device(server: FakeServer, o: DeviceOpts = {}) {
     transport: o.transport ?? server.transport(),
     env: { window: o.window, online: o.online },
     reader: o.reader,
+    known: o.known,
     open: o.open,
   });
   engines.push(engine);
   const sync = () => store.getState().sync;
   const creds = () => {
     const raw = storage.getItem(KEYS.sync);
-    return raw ? (JSON.parse(raw) as { v: number; space: string; master: string; cursor: number; reader: number }) : null;
+    return raw ? (JSON.parse(raw) as { v: number; space: string; master: string; cursor: number; reader: number; known?: number }) : null;
   };
   const task = (id: string) => store.getState().db.tasks[id] as AnyDoc | undefined;
   return { store, outbox, storage, engine, sync, creds, task };
@@ -313,6 +315,55 @@ describe("cycle: pull", () => {
     expect(a2.task("t-1")!.title).toBe("nieuw");
     expect(a2.sync()).toMatchObject({ skipped: 0, newerFormat: false });
     expect(a2.creds()!.reader).toBe(2);
+  });
+
+  it("docs of collections this build does not know (a newer Orbit, Tep) are ignored silently", async () => {
+    const server = new FakeServer();
+    const a = await paired(server, (d) => putTask(d.store, "t-1"));
+    const space = a.session.space;
+    // Another app version writes a doc of a collection this build has never heard of.
+    const at = "2026-12-05T10:00:00.000Z";
+    const k = await opaqueKey(a.session, "habits", "h-1");
+    const iv = randomBytes(12);
+    const plain = utf8(JSON.stringify({ c: "habits", d: { id: "h-1", createdAt: at, updatedAt: at, deletedAt: null, name: "Lopen" } }));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: utf8(aadFor(k, at)) }, a.session.enc, plain));
+    const row = server.putRaw(space, { k, updated_at: at, blob: `1.${toB64u(concat(iv, ct))}` });
+    await a.engine.syncNow();
+    await a.engine.idle();
+    expect(a.sync()).toMatchObject({ phase: "idle", skipped: 0, newerFormat: false, errorKind: null });
+    expect(a.creds()!.cursor).toBeGreaterThanOrEqual(row.rev); // never blocks the cursor
+    expect(server.rows(space).some((r) => r.k === k)).toBe(true); // and nobody "repairs" it away
+    expect(a.outbox.size).toBe(0);
+  });
+
+  it("a 2.1 pairing record (no `known`) gets one full pull: docs of the new collections that 2.1 skipped arrive", async () => {
+    const server = new FakeServer();
+    const a = await paired(server, (d) => putTask(d.store, "t-1"));
+    const space = a.session.space;
+    expect(a.creds()!.known).toBe(KNOWN);
+    // Tep (or a 2.2 device) writes a note; Orbit 2.1 on device a pulled past it without being able to read it.
+    const at = "2026-12-05T10:00:00.000Z";
+    const w = await seal(a.session, "notes", { id: "n-1", createdAt: at, updatedAt: at, deletedAt: null, text: "Bellen", source: "tep", taskId: null } as AnyDoc);
+    const row = server.putRaw(space, w);
+    a.engine.stop();
+    const rec = JSON.parse(a.storage.getItem(KEYS.sync)!) as Record<string, unknown>;
+    delete rec.known;
+    a.storage.setItem(KEYS.sync, JSON.stringify({ ...rec, cursor: row.rev }));
+    expect(a.store.getState().db.notes["n-1"]).toBeUndefined();
+
+    // The update to 2.2 starts with a full pull once.
+    const pullsBefore = pulls(server, space).length;
+    const a2 = device(server, { storage: a.storage, reuse: { store: a.store, outbox: a.outbox } });
+    a2.engine.start();
+    await a2.engine.ready();
+    await a2.engine.idle();
+    expect(pulls(server, space)[pullsBefore].args.p_since).toBe(0);
+    expect(a2.store.getState().db.notes["n-1"]).toMatchObject({ text: "Bellen", source: "tep" });
+    expect(a2.creds()!.known).toBe(KNOWN);
+    // Later cycles pull from the cursor again.
+    const n = pulls(server, space).length;
+    await a2.engine.syncNow();
+    expect(pulls(server, space)[n].args.p_since).toBe(a2.creds()!.cursor);
   });
 
   it("a local edit waiting in the outbox is never overwritten by a pull", async () => {

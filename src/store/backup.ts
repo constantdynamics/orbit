@@ -1,12 +1,10 @@
 // Export / import of all data as one JSON file. Import merges: every incoming
 // document is written as a fresh edit (so it also syncs to other devices).
 import { migrateV1 } from "@/domain/migrate-v1";
-import { normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
+import { DOC_COLLS, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
 import type { Collections, Settings } from "@/domain/types";
 import { store } from "./instance";
 import { normalizeDb } from "./persist";
-
-const DOC_COLLS = ["tasks", "lists", "categories", "moments", "exceptions", "prepChecks", "dayPlans", "sessions"] as const;
 
 export function exportBackup(db: Collections): string {
   return JSON.stringify({ app: "orbit", schema: SCHEMA_VERSION, exportedAt: new Date().toISOString(), db }, null, 1);

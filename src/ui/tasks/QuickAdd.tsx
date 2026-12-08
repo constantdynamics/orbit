@@ -52,6 +52,8 @@ export function QuickAdd({
   const [text, setText] = useState("");
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The text came (partly) from the microphone: a note made of it is marked "ingesproken". */
+  const said = useRef(false);
   const voice = useVoice(shopping ? "Wat moet er op de lijst?" : "Wat moet er gebeuren?");
   const lists = useMemo(() => sortedLists(db), [db]);
 
@@ -68,15 +70,17 @@ export function QuickAdd({
     if (res) {
       native.haptic("tick");
       setText("");
+      said.current = false;
       inputRef.current?.focus();
     }
   };
 
   const speak = async () => {
     if (voice.listening) return voice.stop();
-    const said = await voice.listen();
-    if (said) {
-      setText((t) => (t.trim() ? `${t.trim()} ${said}` : said));
+    const heard = await voice.listen();
+    if (heard) {
+      said.current = true;
+      setText((t) => (t.trim() ? `${t.trim()} ${heard}` : heard));
       inputRef.current?.focus();
     }
   };
@@ -132,9 +136,31 @@ export function QuickAdd({
         </div>
       ) : null}
       {text.trim() ? (
-        <Button type="submit" variant="primary" icon="plus" block>
-          Toevoegen
-        </Button>
+        shopping ? (
+          <Button type="submit" variant="primary" icon="plus" block>
+            Toevoegen
+          </Button>
+        ) : (
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" icon="plus" className="flex-1">
+              Toevoegen
+            </Button>
+            <Button
+              variant="tonal"
+              icon="note"
+              title="Bewaar als losse notitie"
+              onClick={() => {
+                if (actions.addNote(text, said.current ? "voice" : "typed")) {
+                  native.haptic("tick");
+                  setText("");
+                  said.current = false;
+                }
+              }}
+            >
+              Notitie
+            </Button>
+          </div>
+        )
       ) : null}
     </form>
   );

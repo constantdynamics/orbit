@@ -9,6 +9,9 @@
 //     skip one occurrence of a routine. Every moment can carry prep steps that
 //     fire reminders before it starts.
 //   • A DayPlan is the morning proposal that fills free time with tasks.
+//   • Notities are loose notes (typed, spoken or written by Tep); one tap makes a task.
+//   • Weekdoelen: goals per ISO week, a closed week (WeekResult) banks points
+//     in the spaarpot; beloningen (rewards) are bought from it (purchases).
 //   • Everything synced is a Doc (id + updatedAt + optional deletedAt tombstone).
 // ============================================================================
 
@@ -231,11 +234,89 @@ export type Session = DocMeta & {
   completed: boolean;
 };
 
+// ---- Notities -----------------------------------------------------------------
+
+/** Where a note came from. Unknown values (a newer Orbit or Tep) are shown as "typed". */
+export type NoteSource = "typed" | "voice" | "tep";
+
+/** A loose note. Its date/time is `createdAt`. */
+export type Note = DocMeta & {
+  text: string;
+  source: NoteSource;
+  /** The task made from this note ("Maak taak"); null = still a note. */
+  taskId: ID | null;
+};
+
+// ---- Weekdoelen ------------------------------------------------------------------
+
+/** ISO week, "YYYY-Www" (e.g. "2026-W50"): the ISO year of the week's Thursday. */
+export type WeekKey = string;
+
+/** "check": done or not (target 1). "count": done 0..n of `target` times ("3× sporten"). */
+export type GoalKind = "check" | "count";
+
+export type Goal = DocMeta & {
+  week: WeekKey;
+  title: string;
+  kind: GoalKind;
+  /** Times to reach (≥ 1; always 1 for "check"). */
+  target: number;
+  /** Times done so far (≥ 0; may exceed target, the score caps it). */
+  done: number;
+  /** Points this goal is worth when fully reached (≥ 0). */
+  points: number;
+  order: number;
+};
+
+export type Tier = "geen" | "brons" | "zilver" | "goud";
+
+/** One goal as it stood when its week closed. */
+export type WeekGoalResult = { title: string; kind: GoalKind; target: number; done: number; points: number; earned: number };
+
+/**
+ * The closed result of one week (id === week). Written ONCE by Orbit when the week is
+ * over and never recomputed: later edits to that week's goals do not change it.
+ */
+export type WeekResult = DocMeta & {
+  week: WeekKey;
+  /** Points earned, rounded to whole points (partial count goals pro rata). */
+  earned: number;
+  /** Points possible. */
+  total: number;
+  /** 0..100, rounded down. */
+  percent: number;
+  tier: Tier;
+  /** The minimum percentage that applied when the week closed. */
+  minimum: number;
+  /** Points added to the spaarpot: `earned` when percent ≥ minimum, else 0. */
+  banked: number;
+  goals: WeekGoalResult[];
+  closedAt: ISODateTime;
+};
+
+/** A beloning ("incentive") that can be bought with points from the spaarpot. */
+export type Reward = DocMeta & {
+  title: string;
+  /** Price in points (≥ 1). */
+  cost: number;
+  icon: IconName | null;
+  order: number;
+};
+
+/** A bought reward. The bought moment is `createdAt`; deleting it refunds `cost`. */
+export type Purchase = DocMeta & {
+  /** The reward it was bought from (null when that reward is gone or it was ad hoc). */
+  rewardId: ID | null;
+  /** Title and price at the time of buying. */
+  title: string;
+  cost: number;
+};
+
 // ---- Settings ----------------------------------------------------------------
 
 export type TabId =
   | "vandaag" | "week" | "planning" | "taken" | "lijsten"
-  | "focus" | "instellingen" | "meer";
+  | "focus" | "notities" | "doelen" | "instellingen" | "meer";
 
 export type ThemeBase = "ruimte" | "amoled";
 
@@ -295,7 +376,29 @@ export type Settings = {
   energy: Energy | null;
   /** Vrije dagen: feestdagen, schoolvakanties and own periods skip the fixed week. */
   freeDays: FreeDayPrefs;
+  /** Weekdoelen: tier thresholds and the minimum to earn points (percentages 0..100). */
+  goals: GoalPrefs;
+  /** "Begint over 25 min" for timed tasks and appointments. */
+  countdown: CountdownPrefs;
+  notes: NotePrefs;
   onboarded: boolean;
+};
+
+export type GoalPrefs = { brons: number; zilver: number; goud: number; minimum: number };
+
+export type CountdownPrefs = {
+  /** Show the countdown in Vandaag and the task lists. */
+  show: boolean;
+  /** Start counting down this many minutes before the start. */
+  windowMin: number;
+  /** A notification `leadMin` minutes before the start (also needs notify.enabled). */
+  notify: boolean;
+  leadMin: number;
+};
+
+export type NotePrefs = {
+  /** Offer "Opruimen" (punctuation + a suggestion) through the Orbit server and Claude. */
+  tidy: boolean;
 };
 
 // ---- Collections & sync ----------------------------------------------------
@@ -312,6 +415,12 @@ export type Collections = {
   prepChecks: Record<ID, PrepCheck>;
   dayPlans: Record<ID, DayPlan>;
   sessions: Record<ID, Session>;
+  notes: Record<ID, Note>;
+  goals: Record<ID, Goal>;
+  /** Closed weeks, keyed by WeekKey. */
+  weeks: Record<WeekKey, WeekResult>;
+  rewards: Record<ID, Reward>;
+  purchases: Record<ID, Purchase>;
   /** Singletons, keyed by fixed ids "settings" / "timer". */
   meta: { settings: SettingsDoc; timer: TimerDoc };
 };

@@ -1,8 +1,8 @@
 // Local persistence: the whole db as one JSON blob (debounced, flushed on
 // pagehide), plus the sync outbox. On first run it migrates the v1 blob.
-import { isDateKey } from "@/domain/dates";
+import { addDays, isDateKey, isWeekKey, weekStart } from "@/domain/dates";
 import { migrateV1, type MigrationReport } from "@/domain/migrate-v1";
-import { emptyCollections, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
+import { DOC_COLLS, emptyCollections, normalizeSettings, SCHEMA_VERSION } from "@/domain/seed";
 import type { Collections } from "@/domain/types";
 import { nextStamp, type OutboxKey } from "./store";
 
@@ -15,10 +15,11 @@ export const KEYS = {
   syncRegistry: "orbit:v2:sync-registry",
   /** Device-local settings: onboarded, notify.enabled (src/store/device.ts). */
   device: "orbit:v2:device",
+  /** The last closed week whose overview this device has shown (src/ui/goals/WeekClose.tsx). */
+  weekSeen: "orbit:v2:week-seen",
   v1: "orbit:state:v1",
 } as const;
 
-const DOC_COLLS = ["tasks", "lists", "categories", "moments", "exceptions", "prepChecks", "dayPlans", "sessions"] as const;
 const DAY = 86_400_000;
 const TOMBSTONE_TTL = 30 * DAY;
 const HISTORY_TTL = 60 * DAY;
@@ -58,6 +59,11 @@ export function normalizeDb(raw: Partial<Collections> | null | undefined): Colle
     prepChecks: pick("prepChecks"),
     dayPlans: pick("dayPlans"),
     sessions: pick("sessions"),
+    notes: pick("notes"),
+    goals: pick("goals"),
+    weeks: pick("weeks"),
+    rewards: pick("rewards"),
+    purchases: pick("purchases"),
     meta: {
       // The singletons always carry their fixed ids (a doc keyed "settings" with another id could never sync).
       settings: { ...base.meta.settings, ...(raw.meta?.settings ?? {}), ...normalizeSettings(raw.meta?.settings), id: "settings" },
@@ -131,6 +137,13 @@ export function housekeep(db: Collections, outbox: Set<string>, now = Date.now()
     prepChecks: prune("prepChecks", db.prepChecks, (d) => oldDay(d, [d.id.slice(d.id.lastIndexOf("@") + 1), movedTo.get(d.id)])),
     dayPlans: prune("dayPlans", db.dayPlans, (d) => oldDay(d, [d.date ?? d.id])),
     sessions: prune("sessions", db.sessions),
+    notes: prune("notes", db.notes),
+    // A goal is about the Sunday its week ends on; once that week is closed its WeekResult keeps a copy.
+    goals: prune("goals", db.goals, (d) => !!db.weeks[d.week] && oldDay(d, [isWeekKey(d.week) ? addDays(weekStart(d.week), 6) : null])),
+    // Closed weeks and purchases make up the spaarpot: only their tombstones go.
+    weeks: prune("weeks", db.weeks),
+    rewards: prune("rewards", db.rewards),
+    purchases: prune("purchases", db.purchases),
   };
 }
 

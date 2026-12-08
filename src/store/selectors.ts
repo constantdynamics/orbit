@@ -57,9 +57,13 @@ export function sortedCategories(db: Collections) {
 /** Everything in the trash (tombstoned within the last 30 days), newest first. */
 export function trashItems(db: Collections) {
   const cutoff = Date.now() - 30 * 86_400_000;
-  const out: { coll: "tasks" | "moments" | "lists"; id: string; title: string; deletedAt: string }[] = [];
+  const out: { coll: "tasks" | "moments" | "lists" | "notes" | "goals" | "rewards"; id: string; title: string; deletedAt: string }[] = [];
   for (const x of Object.values(db.tasks)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "tasks", id: x.id, title: x.title, deletedAt: x.deletedAt });
   for (const x of Object.values(db.moments)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "moments", id: x.id, title: x.title, deletedAt: x.deletedAt });
   for (const x of Object.values(db.lists)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "lists", id: x.id, title: x.name, deletedAt: x.deletedAt });
+  const firstLine = (s: unknown) => (typeof s === "string" ? s.trim().split("\n")[0].slice(0, 80) : "");
+  for (const x of Object.values(db.notes)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.text === "string") out.push({ coll: "notes", id: x.id, title: firstLine(x.text), deletedAt: x.deletedAt });
+  for (const x of Object.values(db.goals)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.title === "string") out.push({ coll: "goals", id: x.id, title: x.title, deletedAt: x.deletedAt });
+  for (const x of Object.values(db.rewards)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.title === "string") out.push({ coll: "rewards", id: x.id, title: x.title, deletedAt: x.deletedAt });
   return out.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
 }

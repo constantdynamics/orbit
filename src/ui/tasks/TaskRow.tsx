@@ -1,10 +1,11 @@
 "use client";
 import { useRef } from "react";
-import { durationLabel, overdueLabel, relativeDay } from "@/domain/dates";
+import { at, durationLabel, overdueLabel, relativeDay } from "@/domain/dates";
 import type { Task, TaskList } from "@/domain/types";
 import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { Check, cx, Icon, Planet } from "@/ui/kit";
+import { Countdown } from "@/ui/today/Countdown";
 
 /** Swipe distance (px) that completes a task (DECISIONS 15). */
 const SWIPE_DONE = 96;
@@ -40,6 +41,8 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
   const done = !!task.doneAt;
   const parts = meta(task, ctx);
   const flag = task.priority === 1 && !done;
+  // "Begint over 25 min": open tasks with a time today.
+  const startMs = !done && task.due === ctx.today && task.dueTime ? at(task.due, task.dueTime) : null;
 
   const setX = (x: number, animate: boolean) => {
     const el = rowRef.current;
@@ -127,6 +130,7 @@ export function TaskRow({ task, ctx, onOpen, onSwiped }: { task: Task; ctx: RowC
                   {p.text}
                 </span>
               ))}
+              {startMs !== null ? <Countdown startMs={startMs} /> : null}
             </span>
           ) : null}
         </button>

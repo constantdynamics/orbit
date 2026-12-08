@@ -105,5 +105,17 @@ public class ReminderPlanTest {
         assertEquals(1, back.size());
         assertEquals(a.signature(), back.get(0).signature());
         assertEquals(null, back.get(0).icon);
+        assertEquals(0L, back.get(0).startMs);
+        assertFalse(a.toJson().has("startMs"));
+    }
+
+    @Test
+    public void soonKeepsItsStartThroughJsonAndSnooze() {
+        long start = T0 + 10 * MIN;
+        Reminder soon = new Reminder("soon:task:t1", "soon", T0, "Bellen", "Begint over 10 min, om 14:30", null, null, "t1", null, null, start);
+        Reminder back = ReminderPlan.parse(ReminderPlan.toJson(Collections.singletonList(soon))).get(0);
+        assertEquals("soon", back.kind);
+        assertEquals(start, back.startMs);
+        assertEquals(start, soon.snoozed(T0, 5).startMs);
     }
 }

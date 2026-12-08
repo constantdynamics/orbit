@@ -11,8 +11,10 @@
 //
 // Cycle: push the outbox (per-item results) → pull pages since the cursor
 // (each doc opened on its own; unreadable rows go to the skips registry and
-// never block the cursor) → full pull instead when a push came back `stale`
-// or this build reads a newer format than the last full pull → P2 skip repair.
+// never block the cursor; docs of collections this build does not know are
+// ignored) → full pull instead when a push came back `stale`, or this build
+// reads a newer format or knows more collections than at the last full pull
+// → P2 skip repair.
 //
 // Creds are written compare-and-set and other windows are watched through
 // `storage` events: any change of (space, master) by another window stops
@@ -20,11 +22,11 @@
 //
 // Every public operation rejects only with a SyncError (prepareJoin also with
 // a DOMException "AbortError" when it is cancelled).
-import { normalizeSettings, SEED_TIME } from "@/domain/seed";
+import { DOC_COLLS, normalizeSettings, SEED_TIME } from "@/domain/seed";
 import type { CollName, Collections, Settings, SettingsDoc } from "@/domain/types";
 import { stripDevice } from "@/store/device";
 import { type AnyDoc, getDoc, type OutboxKey, type Store, SYNC_OFF, type SyncInfo } from "@/store/store";
-import { isCanonicalTs, isColl, MAX_BLOB, open as openWire, opaqueKey, type Opened, type PulledDoc, seal, type WireDoc } from "./codec";
+import { isCanonicalTs, isColl, KNOWN, MAX_BLOB, open as openWire, opaqueKey, type Opened, type PulledDoc, seal, type WireDoc } from "./codec";
 import { type Creds, credsId, type CredsId, clearCorruptCreds, type KV, loadCreds, sameId, saveCreds, watchCreds } from "./creds";
 import { SyncError, type SyncErrorKind, toSyncError } from "./errors";
 import { canonicalSpace, cryptoAvailable, forgetKeys, isMaster, type Keys, keysFor, makeSession, newMaster, READER, rebind, type Session } from "./keys";
@@ -36,8 +38,6 @@ export const PUSH_MAX_ITEMS = 500;
 export const PUSH_MAX_BYTES = 512 * 1024;
 export const POLL_MS = 45_000;
 export const PUSH_DELAY_MS = 1_500;
-
-const DOC_COLLS = ["tasks", "lists", "categories", "moments", "exceptions", "prepChecks", "dayPlans", "sessions"] as const;
 
 type Listenable = {
   addEventListener(type: string, fn: (e: Event) => void): void;
@@ -66,6 +66,8 @@ export type SyncDeps = {
   now?: () => number;
   /** Highest blob format this build reads (tests simulate a READER bump). */
   reader?: number;
+  /** Version of the collection set this build knows (tests simulate a KNOWN bump). */
+  known?: number;
   /** Doc opener (tests inject one that understands a newer format). */
   open?: (s: Session, w: PulledDoc) => Promise<Opened>;
   cryptoOk?: () => boolean;
@@ -138,6 +140,14 @@ function titleOf(coll: CollName, doc: AnyDoc | undefined): string {
       return pick(doc.label);
     case "dayPlans":
       return `Dagplan ${pick(doc.date)}`;
+    case "notes":
+      return pick(doc.text).split("\n")[0].slice(0, 60);
+    case "goals":
+    case "rewards":
+    case "purchases":
+      return pick(doc.title);
+    case "weeks":
+      return `Week ${pick(doc.week)}`;
     case "settings":
       return "Instellingen";
     case "timer":
@@ -167,6 +177,7 @@ export function createSync(deps: SyncDeps) {
   const { store, outbox, persistOutbox, storage, transport, env = {} } = deps;
   const now = deps.now ?? Date.now;
   const reader = deps.reader ?? READER;
+  const known = deps.known ?? KNOWN;
   const cryptoOk = deps.cryptoOk ?? cryptoAvailable;
   const openDoc = deps.open ?? ((s: Session, w: PulledDoc) => openWire(s, w, reader));
   const iso = () => new Date(now()).toISOString();
@@ -335,7 +346,7 @@ export function createSync(deps: SyncDeps) {
     publish({ phase: "syncing" });
     try {
       const pushed = await pushPhase(s, signal);
-      await pullPhase(s, signal, full || pushed.needFull || (creds?.reader ?? 0) < reader);
+      await pullPhase(s, signal, full || pushed.needFull || (creds?.reader ?? 0) < reader || (creds?.known ?? 0) < known);
       await repairPhase(s);
       check(s);
       const error = pushed.stop ? new SyncError(pushed.stop) : null;
@@ -457,8 +468,8 @@ export function createSync(deps: SyncDeps) {
     return { needFull, stop };
   }
 
-  /** Save the cursor (and optionally reader) compare-and-set; a lost CAS halts this window. */
-  function saveCursor(patch: Partial<Pick<Creds, "cursor" | "reader">>) {
+  /** Save the cursor (and optionally reader/known) compare-and-set; a lost CAS halts this window. */
+  function saveCursor(patch: Partial<Pick<Creds, "cursor" | "reader" | "known">>) {
     if (!creds) throw new Stale();
     const next: Creds = { ...creds, ...patch };
     if (!saveCreds(storage, next, credsId(creds))) {
@@ -489,7 +500,8 @@ export function createSync(deps: SyncDeps) {
           registries.unskip(w.k);
           // Never overwrite a local edit that is still waiting to be pushed.
           if (!outbox.has(keyOf(o.coll, o.doc.id))) apply.push(fromRemote(o.coll, o.doc));
-        } else registries.skip(w.k, { rev: w.rev, why: o.why, at: w.updated_at });
+        } else if (o.why === "unknown-coll") registries.unskip(w.k); // a newer Orbit's or Tep's collection: not ours
+        else registries.skip(w.k, { rev: w.rev, why: o.why, at: w.updated_at });
       }
       store.applyRemote(apply);
       since = Math.max(since, res.rev);
@@ -498,7 +510,7 @@ export function createSync(deps: SyncDeps) {
       publishRegistry();
       if (!res.more) break;
     }
-    if (full) saveCursor({ reader });
+    if (full) saveCursor({ reader, known });
   }
 
   /** P2 (§5.9): re-stamp local docs whose server row is unreadable so the next push overwrites it. */
@@ -594,7 +606,7 @@ export function createSync(deps: SyncDeps) {
         publish({ phase: "error", errorKind: toSyncError(e).kind, starting: false });
       }
     });
-    void request(c.reader < reader);
+    void request(c.reader < reader || c.known < known);
   }
 
   function stop(): void {
@@ -682,7 +694,7 @@ export function createSync(deps: SyncDeps) {
         const keys = await keysFor(master);
         const { space } = await transport.createSpace(keys.auth);
         guard();
-        const next: Creds = { v: 2, space, master, cursor: 0, pairedAt: iso(), reader };
+        const next: Creds = { v: 2, space, master, cursor: 0, pairedAt: iso(), reader, known };
         if (!saveCreds(storage, next, null)) {
           halt("changed-elsewhere");
           throw new SyncError("changed-elsewhere");
@@ -756,7 +768,7 @@ export function createSync(deps: SyncDeps) {
             const key = keyOf(o.coll, o.doc.id);
             const prev = byKey.get(key);
             if (!prev || prev.doc.updatedAt <= o.doc.updatedAt) byKey.set(key, fromRemote(o.coll, o.doc));
-          } else skips.push([w.k, { rev: w.rev, why: o.why, at: w.updated_at }]);
+          } else if (o.why !== "unknown-coll") skips.push([w.k, { rev: w.rev, why: o.why, at: w.updated_at }]);
         }
         since = Math.max(since, res.rev);
         if (!res.more) break;
@@ -800,7 +812,7 @@ export function createSync(deps: SyncDeps) {
           throw new SyncError("changed-elsewhere");
         }
         store.applyRemote(st.docs);
-        const next: Creds = { v: 2, space: st.session.space, master: st.session.master, cursor: st.preview.rev, pairedAt: iso(), reader };
+        const next: Creds = { v: 2, space: st.session.space, master: st.session.master, cursor: st.preview.rev, pairedAt: iso(), reader, known };
         if (!saveCreds(storage, next, null)) {
           halt("changed-elsewhere");
           throw new SyncError("changed-elsewhere");
@@ -981,7 +993,7 @@ export function createSync(deps: SyncDeps) {
           }
           // 28000: the old space is already gone, so the new one is the only copy left.
         }
-        const next: Creds = { v: 2, space, master, cursor: rev, pairedAt: iso(), reader };
+        const next: Creds = { v: 2, space, master, cursor: rev, pairedAt: iso(), reader, known };
         if (!saveCreds(storage, next, oldId)) {
           // Another window changed the pairing while the old space was being deleted.
           await transport.deleteSpace(space, keys.auth).catch(() => {});

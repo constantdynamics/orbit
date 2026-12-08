@@ -3,13 +3,14 @@
 // dotted spine of 36px nodes, with a "Nu" row. Rows stay interactive (checkbox, open the
 // task or the agenda block); the model comes from dayItems.ts.
 import { useState, type CSSProperties } from "react";
-import { hhmmOf } from "@/domain/dates";
+import { atMin, hhmmOf } from "@/domain/dates";
 import { isOpen } from "@/domain/tasks";
 import type { DayPlan, Occurrence } from "@/domain/types";
 import { native } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { useDb } from "@/store/hooks";
 import { Button, Check, cx, Icon, IconButton, Planet } from "@/ui/kit";
+import { Countdown } from "./Countdown";
 import { type DayItem, minOfDay } from "./dayItems";
 
 export function DayTimeline({
@@ -217,6 +218,8 @@ function TimelineItem({
   toggle?: () => void;
 }) {
   const tint = r.kind === "break" ? "var(--text2)" : (r.color ?? "var(--accent)");
+  // "Begint over 25 min" for upcoming appointments and timed tasks (not for the fixed week or plan suggestions).
+  const countdownFor = !r.done && !r.past && !r.current && ((r.kind === "moment" && !r.routine) || r.kind === "task");
   const body = (
     <>
       <span className="jd-time tnum">{r.time}</span>
@@ -225,6 +228,7 @@ function TimelineItem({
         <Planet color={tint} size={8} />
         {r.current ? `Nu · ${r.meta}` : r.meta}
       </span>
+      {countdownFor ? <Countdown startMs={atMin(today, r.startMin)} className="jd-countdown" /> : null}
     </>
   );
   return (

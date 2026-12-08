@@ -10,7 +10,7 @@ import { trashItems } from "@/store/selectors";
 import { Button, Field, Icon, Sheet } from "@/ui/kit";
 import { openWeekLink } from "@/ui/shell/weekLink";
 
-const KIND = { tasks: "Taak", moments: "Activiteit", lists: "Lijst" } as const;
+const KIND = { tasks: "Taak", moments: "Activiteit", lists: "Lijst", notes: "Notitie", goals: "Weekdoel", rewards: "Beloning" } as const;
 
 function daysAgo(iso: string): string {
   const d = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);

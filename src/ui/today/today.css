@@ -131,3 +131,14 @@ button.jd-main { cursor: pointer; border-radius: 12px; }
 
 /* Free day next to the date (DECISIONS 23): a quiet outlined tag, no fill, no glow. */
 .today-free { display: inline-block; margin-left: 4px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 0.8125rem; font-weight: 500; line-height: 1.5; color: var(--text2); vertical-align: 1px; white-space: nowrap; }
+
+/* ---- Aftellen ("begint over 25 min") ------------------------------------------- */
+/* --cd is set inline: a color-mix from the accent through --warning to --danger. */
+.countdown { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; line-height: 1.35; white-space: nowrap; color: var(--cd, var(--accent)); background-color: color-mix(in oklab, var(--cd, var(--accent)) 14%, transparent); }
+.countdown[data-stage="nu"] .ic { animation: cd-pulse 1.6s ease-in-out infinite; }
+@keyframes cd-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .countdown[data-stage="nu"] .ic { animation: none; }
+}
+.jd-countdown { align-self: flex-start; margin-top: 4px; }
+.today-day.is-compact .jd-countdown { margin-top: 2px; }

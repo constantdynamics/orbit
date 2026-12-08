@@ -238,6 +238,37 @@ Everything here runs in the Supabase SQL editor (role `postgres`); API roles can
   `pg_catalog` (read-only `pg_proc` query), so they resolve with `search_path = ''`. `date_bin` (PG ≥ 14) and
   `make_timestamptz` are core too. No extension is needed.
 
+## Opruimen: `orbit2_tidy_bump` and the `orbit-tidy` Edge Function (Orbit 2.2)
+
+Orbit 2.2 can tidy a spoken or typed note with Claude (punctuation, sentences, and a suggestion: note, task or
+appointment). The Anthropic key lives only in the Edge Function, never in the app. The contract the app relies on is
+in `docs/TEP.md` ("Opruimen met Claude"); the function is `supabase/functions/orbit-tidy/index.ts`.
+
+- Migration `20261208000000_orbit2_tidy.sql` adds the limits `tidy_per_hour_space` 20, `tidy_per_day_space` 100 and
+  `tidy_per_day_total` 400 (UTC windows, `orbit2.rate_bump`), and `public.orbit2_tidy_bump(p_space uuid, p_auth text)
+  → {ok: true}`. That function is granted to `service_role` only, so a client cannot spend or reset the limits.
+  Errors: `28000` for a bad space or auth, `OR429` over a limit. It depends on the e2e migration and is safe to re-run.
+- Per request, the function runs `orbit2_check` (anon key), then `orbit2_tidy_bump` (service role key), then one
+  Claude call (`claude-opus-5-5`, structured JSON output, low effort, server-side fallback). It answers:
+  - `401 auth`: not a paired device;
+  - `429 rate`: over a limit;
+  - `422 refusal`;
+  - `503 unavailable`: no key, or the migration is missing (`PGRST202`);
+  - `502 failed`.
+
+  On `503` the app saves the note as-is. The note text is not stored or logged.
+- Secrets: `ANTHROPIC_API_KEY` must be set by the owner. Supabase provides `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+  `SUPABASE_SERVICE_ROLE_KEY` to every function.
+- The function relies on the default `verify_jwt` with the project's (legacy JWT) anon key in `Authorization`. The
+  space and auth check inside the function is the real gate.
+- Deploy, by the orchestrator after review, never from an agent:
+  1. Apply `20261208000000_orbit2_tidy.sql` (after the e2e migration).
+  2. The owner runs `supabase secrets set ANTHROPIC_API_KEY=…`.
+  3. Run `supabase functions deploy orbit-tidy`.
+
+  Until all three are done, "Opruimen" falls back to saving the note unchanged with a short hint.
+- Raise or lower the caps in the SQL editor, e.g. `update orbit2.limits set value = 800 where name = 'tidy_per_day_total';`.
+
 ## Running the SQL tests (local Postgres only)
 
 ```sh

@@ -6,6 +6,7 @@ import { Icon } from "@/ui/kit";
 import { DataSection } from "@/ui/settings/DataSection";
 import { FreeDaysSection } from "@/ui/settings/FreeDaysSection";
 import { NotifySection } from "@/ui/settings/NotifySection";
+import { CountdownSection, GoalsSection, NotesSection } from "@/ui/settings/PlusSections";
 import { SyncSection } from "@/ui/settings/SyncSection";
 import { TabsSection } from "@/ui/settings/TabsSection";
 import { ThemeSection } from "@/ui/settings/ThemeSection";
@@ -21,6 +22,9 @@ const SECTION_IDS: Record<string, string> = {
   tabbladen: "sectie-tabbladen",
   "vrije-dagen": "sectie-vrije-dagen",
   meldingen: "sectie-meldingen",
+  aftellen: "sectie-aftellen",
+  weekdoelen: "sectie-weekdoelen",
+  notities: "sectie-notities",
   gegevens: "sectie-gegevens",
 };
 
@@ -60,6 +64,9 @@ export function Meer({ section }: { section: string | null; query?: URLSearchPar
       <TabsSection />
       <FreeDaysSection />
       <NotifySection />
+      <CountdownSection />
+      <GoalsSection />
+      <NotesSection />
       <DataSection />
       <footer className="meer-footer">
         <span className="flex items-center gap-2 text-text2 text-sm font-semibold">

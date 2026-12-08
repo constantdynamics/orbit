@@ -8,12 +8,17 @@
 // open() never throws: it returns {ok:true, coll, doc} or {ok:false, why}.
 // Besides the §3 shape rules, open() also requires the singletons' fixed ids
 // (settings/"settings", timer/"timer").
+//
+// Forward compatibility: a doc of a well-formed collection name this build does
+// not know (a newer Orbit, or Tep) opens as {ok:false, why:"unknown-coll"}; the
+// engine ignores it silently (no skip, no warning). A build that learns new
+// collections bumps KNOWN, which makes its next cycle a full pull (creds.known).
 import type { CollName } from "@/domain/types";
 import type { AnyDoc } from "@/store/store";
 import { concat, fromB64u, fromUtf8, own, randomBytes, toB64u, utf8 } from "./bytes";
 import { READER } from "./keys";
 
-/** The 10 synced collections (8 keyed collections + the two singletons). */
+/** The 15 synced collections (13 keyed collections + the two singletons). */
 export const COLLS: readonly CollName[] = [
   "tasks",
   "lists",
@@ -23,11 +28,25 @@ export const COLLS: readonly CollName[] = [
   "prepChecks",
   "dayPlans",
   "sessions",
+  "notes",
+  "goals",
+  "weeks",
+  "rewards",
+  "purchases",
   "settings",
   "timer",
 ];
 const COLL_SET = new Set<string>(COLLS);
 export const isColl = (c: unknown): c is CollName => typeof c === "string" && COLL_SET.has(c);
+
+/**
+ * Version of the collection set this build knows: 1 = Orbit 2.1 (the first 10),
+ * 2 = + notes, goals, weeks, rewards, purchases (2.2). Bump it with every new collection.
+ */
+export const KNOWN = 2;
+
+/** A collection name another app version may use (same rule as Tep; "meta" is never one). */
+export const COLL_NAME_RE = /^[a-z][A-Za-z0-9]{0,39}$/;
 
 /** Canonical Date.prototype.toISOString() output (24 chars). */
 export const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -50,7 +69,7 @@ const TAG_LEN = 16;
 export type WireDoc = { k: string; updated_at: string; blob: string };
 export type PulledDoc = WireDoc & { rev: number };
 
-export type OpenWhy = "newer-format" | "bad-format" | "tag" | "shape";
+export type OpenWhy = "newer-format" | "bad-format" | "tag" | "shape" | "unknown-coll";
 export type Opened = { ok: true; coll: CollName; doc: AnyDoc } | { ok: false; why: OpenWhy };
 
 /** Anything holding the session's keys (a Session satisfies it). */
@@ -117,6 +136,7 @@ export async function open(s: EncKey, w: unknown, reader: number = READER): Prom
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, why: "shape" };
     const { c, d } = parsed as { c?: unknown; d?: unknown };
+    if (!isColl(c) && typeof c === "string" && c !== "meta" && COLL_NAME_RE.test(c) && d && typeof d === "object" && !Array.isArray(d)) return { ok: false, why: "unknown-coll" };
     if (!isColl(c) || !d || typeof d !== "object" || Array.isArray(d)) return { ok: false, why: "shape" };
     const doc = d as AnyDoc;
     if (typeof doc.id !== "string" || !doc.id || doc.updatedAt !== updated_at) return { ok: false, why: "shape" };

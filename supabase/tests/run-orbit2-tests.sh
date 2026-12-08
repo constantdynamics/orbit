@@ -7,7 +7,8 @@
 # Connection: PGHOST (default /home/postgres/pgtest), PGPORT (54329), PGUSER (postgres, must be a superuser).
 # Steps: recreate the database with an ICU en-US default collation (so the COLLATE "C" tests are meaningful),
 # give it Supabase-like roles and default privileges, apply the OLD draft migration, apply the new migration
-# twice (idempotency + defensive drops), install dblink (two-session concurrency test), run the tests.
+# twice (idempotency + defensive drops), install dblink (two-session concurrency test), run the tests. Then apply
+# the tidy migration (Orbit 2.2) twice and run its tests.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -41,3 +42,6 @@ SQL
 "${psql[@]}" -d "$db" -c "set client_min_messages = warning" -f "$root/supabase/migrations/20261204000000_orbit2_e2e_sync.sql"
 "${psql[@]}" -d "$db" -c "create extension if not exists dblink"
 "${psql[@]}" -d "$db" -f "$here/orbit2_e2e_test.sql"
+"${psql[@]}" -d "$db" -c "set client_min_messages = warning" -f "$root/supabase/migrations/20261208000000_orbit2_tidy.sql"
+"${psql[@]}" -d "$db" -c "set client_min_messages = warning" -f "$root/supabase/migrations/20261208000000_orbit2_tidy.sql"
+"${psql[@]}" -d "$db" -f "$here/orbit2_tidy_test.sql"

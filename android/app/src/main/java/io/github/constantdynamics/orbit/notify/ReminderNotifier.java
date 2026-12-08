@@ -12,7 +12,7 @@ import io.github.constantdynamics.orbit.data.OrbitStore;
 import io.github.constantdynamics.orbit.receiver.ActionReceiver;
 
 /**
- * Reminder notifications per kind (prep / start / task / morning / winddown), Planetarium style:
+ * Reminder notifications per kind (prep / start / task / soon / morning / winddown), Planetarium style:
  * every Orbit notification uses the palette accent a1 (header, actions); the item or category
  * colour stays in the badge icon; the kind shows in the header ("Orbit · Voorbereiding · 17:30").
  */
@@ -44,7 +44,7 @@ public final class ReminderNotifier {
             .setShowWhen(true)
             .setAutoCancel(true)
             .setContentIntent(Nav.open(c, route))
-            .setCategory("start".equals(r.kind) ? NotificationCompat.CATEGORY_EVENT : NotificationCompat.CATEGORY_REMINDER)
+            .setCategory("start".equals(r.kind) || "soon".equals(r.kind) ? NotificationCompat.CATEGORY_EVENT : NotificationCompat.CATEGORY_REMINDER)
             .setPriority(winddown ? NotificationCompat.PRIORITY_LOW : morning ? NotificationCompat.PRIORITY_DEFAULT : NotificationCompat.PRIORITY_HIGH);
 
         switch (r.kind) {
@@ -60,6 +60,23 @@ public final class ReminderNotifier {
                 break;
             case "start":
                 b.addAction(R.drawable.ic_ph_arrow_right, "Open", Nav.open(c, route));
+                break;
+            case "soon":
+                if (r.startMs > System.currentTimeMillis()) {
+                    // "Begint over …": the system counts down to the start, then the notification goes away
+                    // (the start reminder, if any, takes over).
+                    b.setWhen(r.startMs)
+                        .setUsesChronometer(true)
+                        .setChronometerCountDown(true)
+                        .setTimeoutAfter(r.startMs - System.currentTimeMillis() + 60_000L);
+                }
+                if (r.taskId != null) {
+                    b.addAction(R.drawable.ic_ph_check_circle, "Afvinken", Nav.broadcast(c, Nav.action(c, ActionReceiver.TASK_DONE, r.tag())
+                        .putExtra(ActionReceiver.EXTRA_TASK, r.taskId)
+                        .putExtra(ActionReceiver.EXTRA_TAG, r.tag())));
+                } else {
+                    b.addAction(R.drawable.ic_ph_arrow_right, "Open", Nav.open(c, route));
+                }
                 break;
             case "task":
                 if (r.taskId != null) {
@@ -109,6 +126,8 @@ public final class ReminderNotifier {
                 return "Agenda";
             case "task":
                 return "Taak";
+            case "soon":
+                return "Zo meteen";
             case "morning":
                 return "Ochtend";
             case "winddown":
@@ -124,6 +143,8 @@ public final class ReminderNotifier {
                 return "list-checks";
             case "start":
                 return "calendar-dots";
+            case "soon":
+                return "clock-countdown";
             case "morning":
                 return "sun-horizon";
             case "winddown":

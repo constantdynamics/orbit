@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { concat, randomBytes, toB64u, utf8 } from "../bytes";
-import { aadFor, COLLS, isCanonicalTs, isColl, K_RE, MAX_BLOB, open, opaqueKey, seal } from "../codec";
+import { aadFor, COLLS, isCanonicalTs, isColl, K_RE, KNOWN, MAX_BLOB, open, opaqueKey, seal } from "../codec";
 import { keysFor, newMaster, type Keys } from "../keys";
 import type { AnyDoc } from "@/store/store";
 
@@ -22,8 +22,11 @@ async function sealRaw(keys: Keys, k: string, updatedAt: string, plaintext: stri
 }
 
 describe("codec", () => {
-  it("knows exactly the 10 synced collections", () => {
-    expect([...COLLS].sort()).toEqual(["categories", "dayPlans", "exceptions", "lists", "moments", "prepChecks", "sessions", "settings", "tasks", "timer"]);
+  it("knows exactly the 15 synced collections", () => {
+    expect([...COLLS].sort()).toEqual([
+      "categories", "dayPlans", "exceptions", "goals", "lists", "moments", "notes", "prepChecks", "purchases", "rewards", "sessions", "settings", "tasks", "timer", "weeks",
+    ]);
+    expect(KNOWN).toBe(2);
     expect(isColl("meta")).toBe(false);
     expect(isColl("__proto__")).toBe(false);
   });
@@ -131,6 +134,20 @@ describe("codec", () => {
     // The well-formed singleton passes.
     const s = await sealRaw(keys, k, at, JSON.stringify({ c: "settings", d: task({ id: "settings" }) }));
     expect((await open(keys, { k, updated_at: at, blob: s })).ok).toBe(true);
+  });
+
+  it("reports a collection this build does not know (a newer Orbit, Tep) instead of a shape error", async () => {
+    const keys = await keysFor(newMaster());
+    const at = "2026-12-04T09:00:00.123Z";
+    const k = await opaqueKey(keys, "tasks", "t-42");
+    const unknown = await sealRaw(keys, k, at, JSON.stringify({ c: "habits", d: { id: "h1", updatedAt: at, name: "Lopen" } }));
+    expect(await open(keys, { k, updated_at: at, blob: unknown })).toEqual({ ok: false, why: "unknown-coll" });
+    for (const plain of [JSON.stringify({ c: "Habits", d: {} }), JSON.stringify({ c: "habits", d: "x" }), JSON.stringify({ c: "habit-log", d: {} }), JSON.stringify({ c: "meta", d: {} })]) {
+      expect(await open(keys, { k, updated_at: at, blob: await sealRaw(keys, k, at, plain) }), plain).toEqual({ ok: false, why: "shape" });
+    }
+    // The new 2.2 collections open normally.
+    const note = await sealRaw(keys, k, at, JSON.stringify({ c: "notes", d: { id: "n1", createdAt: at, updatedAt: at, deletedAt: null, text: "Hoi", source: "tep", taskId: null } }));
+    expect(await open(keys, { k, updated_at: at, blob: note })).toMatchObject({ ok: true, coll: "notes" });
   });
 
   it("never throws, whatever the server sends", async () => {

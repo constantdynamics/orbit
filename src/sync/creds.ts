@@ -1,6 +1,6 @@
 // Pairing record in localStorage (PROTOCOL §5.2).
 //
-//   {v: 2, space, master, cursor, pairedAt, reader}
+//   {v: 2, space, master, cursor, pairedAt, reader, known}
 //
 // Every write is compare-and-set against the (space, master) this engine
 // loaded, so a second tab or PWA window can never resurrect a record another
@@ -17,6 +17,12 @@ export type Creds = {
   pairedAt: string;
   /** READER at the time of the last full pull; lower than the build's READER ⇒ next cycle is a full pull. */
   reader: number;
+  /**
+   * KNOWN (codec.ts) at the time of the last full pull; lower than the build's KNOWN ⇒ next
+   * cycle is a full pull (docs of collections an older build skipped are fetched again).
+   * Missing in records of Orbit 2.1 ⇒ 0.
+   */
+  known: number;
 };
 
 export type CredsId = { space: string; master: string };
@@ -52,6 +58,7 @@ export function parseCreds(raw: string | null): Creds | null | "corrupt" | "lega
     cursor: nonNegInt(r.cursor) ? r.cursor : 0,
     pairedAt: typeof r.pairedAt === "string" ? r.pairedAt : "",
     reader: nonNegInt(r.reader) ? r.reader : 0,
+    known: nonNegInt(r.known) ? r.known : 0,
   };
 }
 

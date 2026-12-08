@@ -195,7 +195,8 @@ export function prepProgress(occ: Occurrence): { done: number; total: number } {
 
 // ---- Reminders -------------------------------------------------------------
 
-export type ReminderKind = "prep" | "start" | "morning" | "winddown" | "task";
+/** "soon": "Zo meteen" — `countdown.leadMin` before a timed task or an appointment with a start reminder. */
+export type ReminderKind = "prep" | "start" | "morning" | "winddown" | "task" | "soon";
 export type Reminder = {
   /** Stable id: re-scheduling the same reminder replaces it. */
   id: string;
@@ -208,6 +209,8 @@ export type Reminder = {
   taskId: ID | null;
   icon: string | null;
   color: string | null;
+  /** "soon" only: when the task/appointment starts (the notification counts down to it). */
+  startMs?: number;
 };
 
 function startLabel(occ: Occurrence, atMs: number): string {

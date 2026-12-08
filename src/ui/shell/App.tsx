@@ -5,6 +5,7 @@ import { isNative } from "@/native/bridge";
 import { boot } from "@/store/boot";
 import { useHydrated, useSettings, useTimer } from "@/store/hooks";
 import { PanelView } from "@/ui/panels/PanelView";
+import { WeekClose } from "@/ui/goals/WeekClose";
 import { WeekImportSheet } from "@/ui/settings/WeekImportSheet";
 import { popBack } from "./back";
 import { BottomNav } from "./BottomNav";
@@ -138,6 +139,7 @@ export function App() {
       {showDock ? <TimerDock /> : null}
       <Toasts raised={showDock} />
       <MigrationNotice />
+      <WeekClose />
       {/* A week link (#/week?d=…) goes first; Welcome follows once that sheet is closed. */}
       {weekLink === null ? <Welcome /> : <WeekImportSheet />}
     </div>
