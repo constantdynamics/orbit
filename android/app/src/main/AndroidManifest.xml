@@ -58,7 +58,7 @@
             android:launchMode="singleTask"
             android:taskAffinity="${applicationId}.quickadd"
             android:theme="@style/Theme.Orbit.QuickAdd"
-            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+            android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <!-- Focus timer (live notification while the timer runs or is paused). -->
         <service

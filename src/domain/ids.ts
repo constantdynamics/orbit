@@ -17,11 +17,6 @@ export function newId(prefix: string): string {
   return `${prefix}-${randomChars(12)}`;
 }
 
-/** Long random secret (base-36), e.g. for a sync space key. */
-export function newSecret(length = 32): string {
-  return randomChars(length);
-}
-
 export function uuid(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   const h = randomChars(32).replace(/[g-z]/g, (c) => ALPHABET[c.charCodeAt(0) % 16]);

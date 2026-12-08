@@ -4,18 +4,18 @@ import { refreshWebReminders, showWebNotification, webNotifySupported } from "@/
 import { isNative, native, type Permissions } from "@/native/bridge";
 import { actions } from "@/store/actions";
 import { useSettings } from "@/store/hooks";
-import { Button, Icon, SectionHeader, SwitchRow } from "@/ui/kit";
+import { Button, Icon, SwitchRow } from "@/ui/kit";
 
 type WebPerm = NotificationPermission | "unsupported";
 type Notify = ReturnType<typeof useSettings>["notify"];
 
 function Callout({ icon, title, children, action }: { icon: string; title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex gap-3 p-3 rounded-2xl bg-surface2">
+    <div className="inset callout">
       <Icon name={icon} size={22} className="text-accent shrink-0 mt-0.5" />
       <div className="flex-1 min-w-0 flex flex-col gap-2">
-        <p className="m-0 font-semibold">{title}</p>
-        <div className="text-sm text-text2 flex flex-col gap-1">{children}</div>
+        <p className="m-0 font-semibold leading-snug">{title}</p>
+        <div className="font-body text-sm leading-normal text-text2 flex flex-col gap-1">{children}</div>
         {action ? <div className="flex flex-wrap gap-2">{action}</div> : null}
       </div>
     </div>
@@ -64,8 +64,11 @@ export function NotifySection() {
   const granted = status === "granted";
 
   return (
-    <section aria-labelledby="meldingen" id="sectie-meldingen" className="card flex flex-col gap-3">
-      <SectionHeader id="meldingen" icon="notification" title="Meldingen" className="mb-0" />
+    <section aria-labelledby="meldingen" id="sectie-meldingen" className="card meer-card meer-list-card">
+      <h2 id="meldingen" className="card-title">
+        <Icon name="notification" size={22} />
+        Meldingen
+      </h2>
 
       {status === "unsupported" ? (
         <Callout icon="info" title="Deze browser kan geen meldingen tonen">
@@ -134,12 +137,13 @@ export function NotifySection() {
               <p className="m-0">Ga naar Instellingen → Apps → Orbit → Batterij en kies Onbeperkt.</p>
             </Callout>
           ) : (
-            <p className="m-0 flex items-center gap-2 text-sm text-text2">
-              <Icon name="check-circle" size={18} className="text-accent" />
-              Batterij staat op Onbeperkt: herinneringen komen op tijd.
-            </p>
+            <div className="inset battery-row">
+              <Icon name="battery-medium" size={22} className="text-accent" />
+              <span className="flex-1 min-w-0 text-sm leading-snug">Batterij staat op Onbeperkt: herinneringen komen op tijd.</span>
+              <Icon name="check-circle" size={22} className="text-accent" label="In orde" />
+            </div>
           )}
-          <div className="flex flex-col gap-2 pt-1">
+          <div className="flex flex-col gap-2 pt-2">
             <p className="m-0 font-semibold">Widgets op je startscherm</p>
             {perm.canPinWidgets ? (
               <div className="flex flex-wrap gap-2">
@@ -154,15 +158,15 @@ export function NotifySection() {
                 </Button>
               </div>
             ) : (
-              <p className="m-0 text-sm text-text2">Houd je startscherm ingedrukt, kies Widgets en zoek Orbit.</p>
+              <p className="m-0 font-body text-sm leading-normal text-text2">Houd je startscherm ingedrukt, kies Widgets en zoek Orbit.</p>
             )}
           </div>
         </>
       ) : null}
 
       {!app && granted ? (
-        <div className="flex flex-col gap-2">
-          <p className="m-0 text-sm text-text2">In de browser komen herinneringen alleen zolang Orbit open is. Met de Android-app krijg je ze altijd, ook met het live aftellen op je vergrendelscherm.</p>
+        <div className="flex flex-col gap-1 pt-1">
+          <p className="m-0 font-body text-sm leading-normal text-text2">In de browser komen herinneringen alleen zolang Orbit open is. Met de Android-app krijg je ze altijd, ook met het live aftellen op je vergrendelscherm.</p>
           <div>
             <Button size="sm" variant="ghost" icon="bell-simple-ringing" onClick={() => void showWebNotification("Zo ziet een herinnering eruit", { body: "Orbit · meldingen staan aan", tag: "orbit-test" })}>
               Stuur een testmelding

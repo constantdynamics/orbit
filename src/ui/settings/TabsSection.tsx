@@ -2,7 +2,7 @@
 import type { TabId } from "@/domain/types";
 import { actions } from "@/store/actions";
 import { useSettings } from "@/store/hooks";
-import { Icon, IconButton, SectionHeader, Switch } from "@/ui/kit";
+import { Icon, IconButton, Switch } from "@/ui/kit";
 import { MAX_TABS, SELECTABLE_TABS, TABS } from "@/ui/shell/tabs";
 
 export function TabsSection() {
@@ -25,35 +25,45 @@ export function TabsSection() {
   };
 
   return (
-    <section aria-labelledby="tabbladen" id="sectie-tabbladen" className="card flex flex-col gap-1">
-      <SectionHeader id="tabbladen" icon="squares-four" title="Tabbladen" className="mb-1" />
-      <p className="m-0 mb-2 text-sm text-text2">Kies wat onderin staat (maximaal {MAX_TABS}, plus Meer). Het eerste tabblad opent bij het starten.</p>
-      <ul className="m-0 p-0 list-none divide">
+    <section aria-labelledby="tabbladen" id="sectie-tabbladen" className="card meer-card meer-list-card">
+      <h2 id="tabbladen" className="card-title">
+        <Icon name="squares-four" size={22} />
+        Tabbladen
+      </h2>
+      <p className="m-0 mb-1 font-body text-sm leading-normal text-text2">Kies wat onderin staat (maximaal {MAX_TABS}, plus Meer). Het eerste tabblad opent bij het starten.</p>
+      <ul className="m-0 p-0 list-none">
         {on.map((t, i) => (
-          <li key={t} className="flex items-center gap-2 min-h-14">
-            <Icon name={TABS[t].icon} size={22} className="text-accent" />
-            <span className="flex-1 font-medium">{TABS[t].label}</span>
-            <IconButton icon="caret-up" label={`${TABS[t].label} omhoog`} disabled={i === 0} onClick={() => move(t, -1)} />
-            <IconButton icon="caret-down" label={`${TABS[t].label} omlaag`} disabled={i === on.length - 1} onClick={() => move(t, 1)} />
+          <li key={t} className="tab-row">
+            <span className="bubble text-accent" aria-hidden="true">
+              <Icon name={TABS[t].icon} size={18} />
+            </span>
+            <span className="flex-1 min-w-0 truncate font-medium">{TABS[t].label}</span>
+            <span className="flex">
+              <IconButton icon="caret-up" label={`${TABS[t].label} omhoog`} disabled={i === 0} onClick={() => move(t, -1)} />
+              <IconButton icon="caret-down" label={`${TABS[t].label} omlaag`} disabled={i === on.length - 1} onClick={() => move(t, 1)} />
+            </span>
             <Switch checked label={TABS[t].label} disabled={on.length <= 1} onChange={(v) => toggle(t, v)} />
           </li>
         ))}
         {off.map((t) => (
-          <li key={t} className="flex items-center gap-2 min-h-14">
-            <Icon name={TABS[t].icon} size={22} className="text-text3" />
-            <span className="flex-1 text-text2">{TABS[t].label}</span>
+          <li key={t} className="tab-row">
+            <span className="bubble text-text2" aria-hidden="true">
+              <Icon name={TABS[t].icon} size={18} />
+            </span>
+            <span className="flex-1 min-w-0 truncate font-medium text-text2">{TABS[t].label}</span>
             <Switch checked={false} label={TABS[t].label} disabled={full} onChange={(v) => toggle(t, v)} />
           </li>
         ))}
-        <li className="flex items-center gap-2 min-h-14">
-          <Icon name={TABS.meer.icon} size={22} className="text-text3" />
-          <span className="flex-1 text-text2">
-            Meer <span className="text-xs text-text3">· altijd aan</span>
+        <li className="tab-row">
+          <span className="bubble text-text2" aria-hidden="true">
+            <Icon name={TABS.meer.icon} size={18} />
           </span>
+          <span className="flex-1 min-w-0 font-medium text-text2">Meer</span>
+          <span className="text-[0.8125rem] text-text3">altijd aan</span>
           <Switch checked label="Meer" disabled onChange={() => {}} />
         </li>
       </ul>
-      {full ? <p className="m-0 mt-1 text-xs text-text3">Zet eerst een tabblad uit om een ander aan te zetten.</p> : null}
+      {full ? <p className="m-0 pl-1 text-[0.8125rem] text-text3">Zet eerst een tabblad uit om een ander aan te zetten.</p> : null}
     </section>
   );
 }

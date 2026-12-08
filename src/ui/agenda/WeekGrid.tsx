@@ -1,8 +1,10 @@
 "use client";
-import { useMemo } from "react";
-import { parseOccurrenceKey } from "@/domain/agenda";
+import { useMemo, type CSSProperties } from "react";
+import { DEFAULT_MOMENT_COLOR, NO_ICON, parseOccurrenceKey } from "@/domain/agenda";
 import { atMin, DAY_SHORT, toMin, weekdayOf } from "@/domain/dates";
+import { freeDayLabel, type FreeDay } from "@/domain/freedays";
 import type { Collections, DateKey, Occurrence } from "@/domain/types";
+import { useSettings } from "@/store/hooks";
 import { cx, Icon } from "@/ui/kit";
 
 export type GridBlock = {
@@ -42,17 +44,21 @@ export function weekBlocks(db: Collections, days: DateKey[], occ: Occurrence[]):
     const s = toMin(m.start);
     let e = toMin(m.end);
     if (e <= s) e = 1440;
-    blocks.push({ key: `${m.id}@${ex.date}`, date: ex.date, title: m.title, startMin: s, endMin: e, color: m.color ?? cat?.color ?? "#7AA2FF", icon: m.icon, routine: true, skipped: true, changed: false });
+    blocks.push({ key: `${m.id}@${ex.date}`, date: ex.date, title: m.title, startMin: s, endMin: e, color: m.color ?? cat?.color ?? DEFAULT_MOMENT_COLOR, icon: m.icon === NO_ICON ? null : m.icon, routine: true, skipped: true, changed: false });
   }
   return { blocks, allDay };
 }
 
-type Placed = GridBlock & { left: number; width: number; z: number };
+type Placed = GridBlock & { left: number; width: number; z: number; onTop: boolean };
 
+/**
+ * Long blocks (two hours or more) fill the column (z1); shorter ones go in greedy lanes on
+ * top (z2). A short block over a long one is inset a few px on each side (SPEC §6c "los op").
+ */
 function place(blocks: GridBlock[]): Placed[] {
   const bg = blocks.filter((b) => b.endMin - b.startMin >= 120);
   const fg = blocks.filter((b) => b.endMin - b.startMin < 120).sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
-  const out: Placed[] = bg.map((b) => ({ ...b, left: 0, width: 100, z: 1 }));
+  const out: Placed[] = bg.map((b) => ({ ...b, left: 0, width: 100, z: 1, onTop: false }));
   // Greedy lanes for short items; clusters share the available width.
   let cluster: { b: GridBlock; lane: number }[] = [];
   let clusterEnd = -1;
@@ -60,9 +66,7 @@ function place(blocks: GridBlock[]): Placed[] {
     const n = Math.max(1, ...cluster.map((c) => c.lane + 1));
     for (const { b, lane } of cluster) {
       const overBg = bg.some((x) => x.date === b.date && x.startMin < b.endMin && b.startMin < x.endMin);
-      const inset = overBg ? 22 : 0;
-      const w = (100 - inset) / n;
-      out.push({ ...b, left: inset + lane * w, width: w, z: 2 });
+      out.push({ ...b, left: (lane * 100) / n, width: 100 / n, z: 2, onTop: overBg });
     }
     cluster = [];
   };
@@ -78,6 +82,12 @@ function place(blocks: GridBlock[]): Placed[] {
   return out;
 }
 
+/**
+ * The week as a grid of day columns (SPEC §6c). Block kinds: "vast" (routine) is a light
+ * tint with a soft border, "los" (one-off) a stronger tint with a solid border, a skipped
+ * routine is dashed and transparent. Fills are mixed over the surface, so stacked blocks
+ * stay opaque. The now line is a crisp accent-2 line with a dot (no glow).
+ */
 export function WeekGrid({
   days,
   today,
@@ -87,6 +97,7 @@ export function WeekGrid({
   compact,
   onOpen,
   onEmpty,
+  free,
 }: {
   days: DateKey[];
   today: DateKey;
@@ -96,6 +107,8 @@ export function WeekGrid({
   compact?: boolean;
   onOpen: (key: string) => void;
   onEmpty?: (date: DateKey, minute: number) => void;
+  /** Free days in view (freeDaysBetween): a quiet "Koningsdag · vrij" tag under the day header. */
+  free?: Record<DateKey, FreeDay>;
 }) {
   const [from, to] = useMemo(() => {
     let a = 7 * 60;
@@ -108,10 +121,16 @@ export function WeekGrid({
   }, [blocks]);
   const px = hourPx / 60;
   const height = (to - from) * px;
-  const hours: number[] = [];
-  for (let h = from; h <= to; h += 60) hours.push(h);
+  // A line and a label every two hours, on the odd hours (07, 09, … 23).
+  const marks: number[] = [];
+  for (let h = from; h <= to; h += 60) if ((h / 60) % 2 === 1) marks.push(h);
   const nowMin = Math.floor((nowMs - atMin(today, 0)) / 60_000);
-  const gutter = compact ? 28 : 36;
+  const wide = days.length > 5;
+  // Title line box in px (.wk-title: 11.5px, or 10px with 7 columns / compact; line-height 1.15;
+  // rem, so it follows the text size). Used to show whole title lines only.
+  const textScale = useSettings().theme.textScale ?? 1;
+  const titleLinePx = (wide || compact ? 10 : 11.5) * 1.15 * textScale;
+  const cols = { gridTemplateColumns: `var(--wk-gutter) repeat(${days.length}, minmax(0, 1fr))` } as CSSProperties;
 
   const byDay = useMemo(() => {
     const m = new Map<DateKey, Placed[]>();
@@ -120,38 +139,52 @@ export function WeekGrid({
   }, [blocks, days]);
 
   return (
-    <div className="relative">
+    <div className={cx("wk", compact && "wk-compact", wide && "wk-7")}>
       {/* Day headers */}
-      <div className="grid sticky top-0 z-10 bg-bg" style={{ gridTemplateColumns: `${gutter}px repeat(${days.length}, minmax(0, 1fr))` }}>
+      <div className="wk-head" style={cols} data-free={days.some((d) => free?.[d]) || undefined}>
         <span />
         {days.map((d) => {
           const isToday = d === today;
-          const n = Number(d.slice(8, 10));
+          const fd = free?.[d];
+          const label = fd ? freeDayLabel(fd) : null;
           return (
-            <div key={d} className="flex flex-col items-center py-1.5" aria-current={isToday ? "date" : undefined}>
-              <span className={cx("text-[0.7rem] uppercase tracking-wide", isToday ? "text-accent font-semibold" : "text-text3")}>{DAY_SHORT[weekdayOf(d)]}</span>
-              <span className={cx("grid place-items-center tnum font-semibold rounded-full", compact ? "w-6 h-6 text-xs" : "w-8 h-8 text-sm", isToday ? "bg-accent text-on-accent" : "text-text")}>{n}</span>
+            <div key={d} className="wk-day" data-today={isToday || undefined} data-free={fd ? true : undefined} aria-current={isToday ? "date" : undefined}>
+              <span className="wk-dname">{DAY_SHORT[weekdayOf(d)]}</span>
+              <span className="wk-dnum tnum">{Number(d.slice(8, 10))}</span>
+              {label ? (
+                // Narrow columns show only "vrij" (the full name stays in the title and for
+                // screen readers); wide columns show the whole label, truncated.
+                <span className="wk-free" title={label}>
+                  <span className="wk-free-long">{label}</span>
+                  <span className="wk-free-short" aria-hidden="true">
+                    vrij
+                  </span>
+                  <span className="wk-free-sr">{label}</span>
+                </span>
+              ) : null}
             </div>
           );
         })}
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: `${gutter}px repeat(${days.length}, minmax(0, 1fr))` }}>
-        {/* Hour labels */}
-        <div className="relative" style={{ height }} aria-hidden="true">
-          {hours.map((h, i) =>
-            compact && i % 2 ? null : (
-              <span key={h} className="absolute right-1.5 text-[0.65rem] text-text3 tnum -translate-y-1/2" style={{ top: (h - from) * px }}>
-                {String(h / 60).padStart(2, "0")}
-              </span>
-            ),
-          )}
+      <div className="wk-body" style={cols}>
+        {/* Hour lines (behind the columns) and labels */}
+        {marks.map((h) => (
+          <span key={`l${h}`} className="wk-line" style={{ top: (h - from) * px }} aria-hidden="true" />
+        ))}
+        <div className="wk-hours" style={{ height }} aria-hidden="true">
+          {marks.map((h) => (
+            <span key={h} className="wk-hour tnum" style={{ top: Math.max(0, (h - from) * px - 6) }}>
+              {String(h / 60).padStart(2, "0")}
+            </span>
+          ))}
         </div>
         {days.map((d) => (
           <div
             key={d}
-            className="relative border-l border-line"
-            style={{ height, background: d === today ? "color-mix(in srgb, var(--accent) 5%, transparent)" : undefined }}
+            className="wk-col"
+            data-today={d === today || undefined}
+            style={{ height }}
             onClick={(e) => {
               if (!onEmpty || e.target !== e.currentTarget) return;
               const rect = e.currentTarget.getBoundingClientRect();
@@ -159,49 +192,60 @@ export function WeekGrid({
               onEmpty(d, minute);
             }}
           >
-            {hours.map((h) => (
-              <span key={h} className="absolute left-0 right-0 border-t border-line pointer-events-none" style={{ top: (h - from) * px, opacity: 0.55 }} aria-hidden="true" />
-            ))}
             {(byDay.get(d) ?? []).map((b) => {
               const top = (Math.max(b.startMin, from) - from) * px;
-              const h = Math.max(compact ? 10 : 20, (Math.min(b.endMin, to) - Math.max(b.startMin, from)) * px - 2);
-              const tall = h >= 34;
+              const h = Math.max(compact ? 10 : 20, (Math.min(b.endMin, to) - Math.max(b.startMin, from)) * px - 1);
+              const kind = b.skipped ? "skip" : b.routine ? "vast" : "los";
+              const inset = b.onTop ? (compact ? 2 : 3) : 0;
+              const showTitle = h >= (compact ? 16 : 18);
+              const showTime = !compact && h >= 50;
+              // Whole lines only (no half-clipped second line like "Hard-/lo"): the room under the
+              // border, top padding, marker and gap (≈9.5px), minus the time line when it shows.
+              const titleLines = Math.max(1, Math.floor((h - 9.5 - (showTime ? 14 * textScale : 0)) / titleLinePx));
               return (
                 <button
                   key={b.key}
                   type="button"
                   onClick={() => onOpen(b.key)}
-                  className={cx("absolute overflow-hidden text-left rounded-md px-1 py-0.5 leading-tight", b.skipped && "border border-dashed")}
-                  style={{
-                    top,
-                    height: h,
-                    left: `calc(${b.left}% + 2px)`,
-                    width: `calc(${b.width}% - 4px)`,
-                    zIndex: b.z,
-                    background: b.skipped ? "transparent" : `color-mix(in srgb, ${b.color} ${b.z === 1 ? 16 : 30}%, var(--bg))`,
-                    borderColor: b.skipped ? b.color : undefined,
-                    boxShadow: b.skipped ? undefined : `inset 3px 0 0 ${b.color}`,
-                    color: "var(--text)",
-                  }}
+                  className="wk-block"
+                  data-kind={kind}
+                  data-ontop={b.onTop || undefined}
+                  style={
+                    {
+                      top,
+                      height: h,
+                      // On top of a long block: inset by --ot on the left (3px, or a quarter of
+                      // a wide column so the title underneath stays readable) and 3px on the right.
+                      left: b.onTop ? `calc(var(--ot) + (100% - var(--ot) - ${inset}px) * ${b.left / 100})` : `${b.left}%`,
+                      width: b.onTop ? `calc((100% - var(--ot) - ${inset}px) * ${b.width / 100})` : `${b.width}%`,
+                      zIndex: b.z,
+                      ["--cat" as string]: b.color,
+                    } as CSSProperties
+                  }
                   aria-label={`${b.title}, ${fmt(b.startMin)}–${fmt(b.endMin)}${b.skipped ? ", deze week niet" : ""}${b.changed ? ", deze week aangepast" : ""}${b.routine ? ", vast" : ", los"}`}
                 >
-                  {!compact || tall ? (
-                    <>
-                      <span className={cx("block truncate font-semibold", compact ? "text-[0.6rem]" : "text-[0.7rem]", b.skipped && "line-through text-text2")}>{b.title}</span>
-                      {tall && !compact ? <span className="block truncate text-[0.65rem] text-text2 tnum">{b.skipped ? "deze week niet" : `${fmt(b.startMin)}`}</span> : null}
-                    </>
+                  <span className="wk-marker" aria-hidden="true" />
+                  {showTitle ? (
+                    <span className="wk-title" lang="nl" style={{ maxHeight: `${titleLines * 1.15}em` }}>
+                      {b.title}
+                    </span>
                   ) : null}
-                  {!b.routine && !compact && tall ? <Icon name="calendar-dots" size={11} className="absolute right-1 bottom-1 text-text2" /> : null}
-                  {b.changed && !compact ? <Icon name="calendar-x" size={11} className="absolute right-1 top-1 text-warning" /> : null}
+                  {/* A space between title and time (ignored by the flex layout) keeps the visible
+                      text a readable part of the aria-label (axe label-content-name-mismatch). */}
+                  {" "}
+                  {/* The time and the note repeat the aria-label. */}
+                  {b.skipped && h >= 40 && !compact ? (
+                    <span className="wk-note" aria-hidden="true">
+                      deze week niet
+                    </span>
+                  ) : showTime ? (
+                    <span className="wk-time tnum" aria-hidden="true">{`${fmt(b.startMin)}–${fmt(b.endMin)}`}</span>
+                  ) : null}
+                  {b.changed && !compact ? <Icon name="calendar-x" size={11} className="wk-changed" /> : null}
                 </button>
               );
             })}
-            {d === today && nowMin >= from && nowMin <= to ? (
-              <span className="absolute left-0 right-0 pointer-events-none" style={{ top: (nowMin - from) * px, zIndex: 3 }} aria-hidden="true">
-                <span className="absolute -left-1 -top-1 w-2 h-2 rounded-full" style={{ background: "var(--accent2)" }} />
-                <span className="block h-0.5" style={{ background: "var(--accent2)" }} />
-              </span>
-            ) : null}
+            {d === today && nowMin >= from && nowMin <= to ? <span className="wk-now" style={{ top: (nowMin - from) * px - 1 }} aria-hidden="true" /> : null}
           </div>
         ))}
       </div>

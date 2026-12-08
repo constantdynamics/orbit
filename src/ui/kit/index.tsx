@@ -1,7 +1,7 @@
 "use client";
 // Orbit UI primitives. Styling lives in kit.css so a design direction can be
 // applied in one place; these components only add semantics and a11y.
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { pushBack } from "@/ui/shell/back";
 import { cx } from "./cx";
@@ -66,9 +66,14 @@ export function Card({ className, children, ...rest }: HTMLAttributes<HTMLElemen
   );
 }
 
-export function SectionHeader({ icon, title, action, id, className }: { icon?: string; title: string; action?: ReactNode; id?: string; className?: string }) {
+/**
+ * Small heading (h2.label, 13/500 text2, accent icon) with an optional action on the right.
+ * `flush` drops the bottom margin (a className with its own mb-* does the same).
+ */
+export function SectionHeader({ icon, title, action, id, className, flush }: { icon?: string; title: string; action?: ReactNode; id?: string; className?: string; flush?: boolean }) {
+  const noMargin = flush || /(^|\s)mb-/.test(className ?? "");
   return (
-    <div className={cx("flex items-center gap-2 min-h-9 mb-2", className)}>
+    <div className={cx("flex items-center gap-2 min-h-9", !noMargin && "mb-2", className)}>
       <h2 id={id} className="label">
         {icon ? <Icon name={icon} size={16} /> : null}
         {title}
@@ -78,8 +83,13 @@ export function SectionHeader({ icon, title, action, id, className }: { icon?: s
   );
 }
 
+/** Standalone switch: a 60×44 button (role=switch) around the 50×30 track. */
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className="switch" data-on={checked} onClick={() => onChange(!checked)} />;
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className="switch-hit" data-on={checked} onClick={() => onChange(!checked)}>
+      <span className="switch" data-on={checked} aria-hidden="true" />
+    </button>
+  );
 }
 
 /** A full-width settings row that is itself the switch (its text is the accessible name). */
@@ -100,7 +110,11 @@ export function SwitchRow({
 }) {
   return (
     <button type="button" role="switch" aria-checked={checked} disabled={disabled} className="row" onClick={() => onChange(!checked)}>
-      {icon ? <Icon name={icon} size={20} className="text-text2" /> : null}
+      {icon ? (
+        <span className="bubble text-accent" aria-hidden="true">
+          <Icon name={icon} size={18} />
+        </span>
+      ) : null}
       <span className="flex-1 min-w-0">
         <span className="block font-medium">{title}</span>
         {desc ? <span className="block text-sm text-text2">{desc}</span> : null}
@@ -134,14 +148,32 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Round completion check with a 44px touch target. */
-export function Check({ checked, onToggle, label }: { checked: boolean; onToggle: () => void; label: string }) {
+/**
+ * Round completion check with a 44px touch target: a line `circle` (text3) that becomes
+ * a `check-circle` in the accent when done. `size` is the icon size (26 rows, 24 steps, 22 compact).
+ */
+export function Check({ checked, onToggle, label, size = 26 }: { checked: boolean; onToggle: () => void; label: string; size?: number }) {
   return (
     <button type="button" role="checkbox" aria-checked={checked} aria-label={label} className="check-hit" onClick={onToggle}>
-      <span className="check" data-on={checked}>
-        {checked ? <Icon name="check" size={14} color="currentColor" fill={0} /> : null}
-      </span>
+      <Icon name={checked ? "check-circle" : "circle"} size={size} />
     </button>
+  );
+}
+
+/**
+ * A coloured dot ("planet"): list and category markers, legends, the timeline dot.
+ * `ring` draws a crisp orbit ring (smart lists). Inside a pressed chip the dot gets an
+ * on-accent cut-out ring automatically, so a dot coloured like the accent stays visible.
+ * Decorative (aria-hidden): put the name in text next to it.
+ */
+export function Planet({ color, ring, size = 12, className, style }: { color?: string | null; ring?: boolean; size?: number; className?: string; style?: CSSProperties }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cx("planet", className)}
+      data-ring={ring ? "true" : undefined}
+      style={{ ["--planet" as string]: color ?? "var(--accent)", ["--planet-size" as string]: `${size}px`, ...style } as CSSProperties}
+    />
   );
 }
 
@@ -171,7 +203,7 @@ export function Empty({ icon, title, text, action }: { icon: string; title: stri
         <Icon name={icon} size={28} />
       </span>
       <p className="m-0 font-semibold">{title}</p>
-      {text ? <p className="m-0 text-sm text-text2 max-w-72">{text}</p> : null}
+      {text ? <p className="m-0 font-body text-sm leading-normal text-text2 max-w-72">{text}</p> : null}
       {action}
     </div>
   );
@@ -188,6 +220,7 @@ export function Sheet({
   children,
   footer,
   wide,
+  starry,
 }: {
   open: boolean;
   onClose: () => void;
@@ -195,6 +228,8 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** Show the star field inside the sheet (quick add, pairing). */
+  starry?: boolean;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -245,16 +280,16 @@ export function Sheet({
   return createPortal(
     <>
       <div className="sheet-backdrop" onClick={() => closeRef.current()} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="sheet" style={wide ? { width: "min(720px, 94vw)" } : undefined}>
-        <div className="sheet-grip" />
-        <div className="flex items-center gap-2 mb-3">
-          <h2 id={titleId} className="display text-lg font-semibold m-0 flex-1">
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className={cx("sheet", starry && "starry")} style={wide ? { width: "min(720px, 94vw)" } : undefined}>
+        <div className="sheet-grip" aria-hidden="true" />
+        <div className="sheet-head">
+          <h2 id={titleId} className="sheet-title">
             {title}
           </h2>
-          <IconButton icon="x" label="Sluiten" onClick={() => closeRef.current()} />
+          <IconButton icon="x" label="Sluiten" tonal onClick={() => closeRef.current()} />
         </div>
         {children}
-        {footer ? <div className="flex flex-wrap gap-2 mt-5">{footer}</div> : null}
+        {footer ? <div className="sheet-foot">{footer}</div> : null}
       </div>
     </>,
     document.body,

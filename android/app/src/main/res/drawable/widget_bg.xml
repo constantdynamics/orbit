@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget root: rounded outline for clipping / launch animation (colour = default "ruimte" bg). -->
+<!-- Widget root (@android:id/background): the card outline for clipping and the launch animation.
+     Planetarium cards are `surface`; the runtime colour comes from w_bg. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/orbit_bg" />
+    <solid android:color="@color/orbit_surface" />
     <corners android:radius="@dimen/widget_radius" />
 </shape>

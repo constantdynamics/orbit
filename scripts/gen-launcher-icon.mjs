@@ -1,127 +1,183 @@
-// Generates the Orbit mark — a planet with a tilted orbit ring and a small moon —
-// as Android vector drawables, all from one geometry:
-//   res/drawable/ic_launcher_foreground.xml  adaptive-icon foreground (Nebula duotone)
-//   res/drawable/ic_launcher_monochrome.xml  Android 13+ themed-icon layer
-//   res/drawable/ic_stat_orbit.xml           white status-bar / notification icon
-// and the same mark for the web app:
-//   public/icon.svg, icon-192.png, icon-512.png, icon-maskable-512.png, icon-180.png (apple-touch)
-//   public/badge-96.png                      white notification badge (Android Chrome)
+// Generates the Orbit brand mark in Planetarium style (SPEC-PLANETARIUM §7.4, no glow): a flat
+// Aurora planet with a tilted orbit ring that has one break, and one star, on a dark navy tile.
+// The mark is static (Aurora), whatever palette the app uses.
+//
+// Android (res/drawable unless noted):
+//   ic_launcher_foreground.xml   adaptive-icon foreground (also the splash icon)
+//   ic_launcher_monochrome.xml   Android 13+ themed-icon layer (planet + ring, break kept)
+//   ic_stat_orbit.xml            white status-bar / notification small icon (spec mono glyph)
+//   values/ic_launcher_background.xml   the tile colour (adaptive-icon background)
+//   drawable-*dpi/pl_stars.png   220 dp star-field tile for widgets and the quick-add sheet (§4)
+// Web (public/):
+//   icon.svg, icon-192.png, icon-512.png   rounded tile (purpose "any")
+//   icon-maskable-512.png, icon-180.png     full-bleed tile (maskable / apple-touch)
+//   badge-96.png                            white notification badge (Android Chrome)
 // Usage: node scripts/gen-launcher-icon.mjs
 import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const OUT = path.join(ROOT, "android/app/src/main/res/drawable");
+const RES = path.join(ROOT, "android/app/src/main/res");
+const PUB = path.join(ROOT, "public");
 
-// Viewport 108 (adaptive icon), safe zone = circle r33 around the centre.
-const C = 54, R = 16.5, RX = 30, RY = 9.5, ROT = -22;
-const MOON = { x: 71.5, y: 30.5, r: 4 };
-const A = "#9B8CFF", B = "#5DE4F0", BG = "#0B1020"; // Nebula palette on the "ruimte" base
+// ---- Colours (fixed: the launcher icon does not follow the palette) ----
+const TILE = "#121A3D"; // dark navy tile
+const PLANET = "#4BE3B0"; // Aurora a1
+const RING = "#A78BFA"; // Aurora a2
+const STAR = "#F1EFFF"; // text
+const SHADE = "#0A0C14"; // night side, at 0.12
 
-const f = (n) => +n.toFixed(2);
+// ---- Geometry: the 60×60 artboard of §7.4, mapped onto the 108 adaptive canvas ----
+// The 72 dp visible viewport of an adaptive icon = the 60 tile, so x108 = 18 + 1.2·x60.
+const S = 1.2;
+const map = (v) => 18 + S * v;
+const P = { x: map(30), y: map(31), r: 12 * S }; // planet
+const RX = 21 * S, RY = 6.5 * S, RW = 2.6 * S, ROT = -18; // ring (ellipse around the planet centre)
+const STAR_P = { x: map(47), y: map(13), r: 1.6 * S };
+// One break in the ring (SVG dash "40 9 200" on a ≈92.5 long ellipse): visible from 53.0% round to 43.2%,
+// i.e. a gap around the lower-left tip. The path starts at the right end and runs clockwise, as SVG does.
+const TRIM = { start: 0, end: 0.9027, offset: 0.5297 };
+// Themed icon: the ring crosses the planet twice; cut a gap of this half-width around it so it stays readable.
+const KNOCK = RW / 2 + 1.4;
+
+const f = (n) => +n.toFixed(3);
 const circle = (cx, cy, r) => `M${f(cx - r)},${f(cy)}a${f(r)},${f(r)} 0 1,0 ${f(2 * r)},0a${f(r)},${f(r)} 0 1,0 ${f(-2 * r)},0Z`;
-const ellipse = (rx, ry) => `M${f(C - rx)},${C}a${f(rx)},${f(ry)} 0 1,0 ${f(2 * rx)},0a${f(rx)},${f(ry)} 0 1,0 ${f(-2 * rx)},0`;
-const frontArc = (rx, ry) => `M${f(C - rx)},${C}A${f(rx)},${f(ry)} 0 0,0 ${f(C + rx)},${C}`;
-// Half of an elliptical band (ring of half-width w): lower = in front of the planet, upper = behind.
-const band = (w, lower) =>
-  `M${f(C - RX - w)},${C}A${f(RX + w)},${f(RY + w)} 0 0,${lower ? 0 : 1} ${f(C + RX + w)},${C}` +
-  `L${f(C + RX - w)},${C}A${f(RX - w)},${f(RY - w)} 0 0,${lower ? 1 : 0} ${f(C - RX + w)},${C}Z`;
-// The part of the lower band (half-width w) that lies on the planet: cut out of it in the one-colour marks.
-function knock(w) {
-  const hit = (a, b) => {
-    const ct = Math.sqrt((R * R - b * b) / (a * a - b * b));
-    return [a * ct, b * Math.sqrt(1 - ct * ct)];
-  };
-  const [xo, yo] = hit(RX + w, RY + w);
-  const [xi, yi] = hit(RX - w, RY - w);
-  return (
-    `M${f(C - xi)},${f(C + yi)}A${f(RX - w)},${f(RY - w)} 0 0,0 ${f(C + xi)},${f(C + yi)}` +
-    `A${R},${R} 0 0,1 ${f(C + xo)},${f(C + yo)}A${f(RX + w)},${f(RY + w)} 0 0,1 ${f(C - xo)},${f(C + yo)}` +
-    `A${R},${R} 0 0,1 ${f(C - xi)},${f(C + yi)}Z`
-  );
-}
+// Ellipse starting at the right end, clockwise on screen (sweep 1), like an SVG <ellipse>.
+const ellipse = (cx, cy, rx, ry) =>
+  `M${f(cx + rx)},${f(cy)}A${f(rx)},${f(ry)} 0 1,1 ${f(cx - rx)},${f(cy)}A${f(rx)},${f(ry)} 0 1,1 ${f(cx + rx)},${f(cy)}Z`;
+// Bottom cap of the planet below the chord at y = cy + 3.5·S (the night side).
+const shade = (() => {
+  const dy = 3.5 * S;
+  const dx = Math.sqrt(P.r * P.r - dy * dy);
+  return `M${f(P.x - dx)},${f(P.y + dy)}A${f(P.r)},${f(P.r)} 0 0,0 ${f(P.x + dx)},${f(P.y + dy)}Z`;
+})();
 
-const head = (size, vp, extra = "") =>
-  `<?xml version="1.0" encoding="utf-8"?>\n<!-- Orbit mark — generated by scripts/gen-launcher-icon.mjs -->\n` +
-  `<vector xmlns:android="http://schemas.android.com/apk/res/android"${extra} android:width="${size}dp" android:height="${size}dp" android:viewportWidth="${vp}" android:viewportHeight="${vp}">\n`;
-const rot = (inner, indent = "  ") => `${indent}<group android:rotation="${ROT}" android:pivotX="${C}" android:pivotY="${C}">\n${inner}${indent}</group>\n`;
-const ringGradient = `<aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="${C - RX}" android:startY="${C}" android:endX="${C + RX}" android:endY="${C}" android:startColor="${B}" android:endColor="#A9F4FA"/></aapt:attr>`;
+const head = (size, vp, comment) =>
+  `<?xml version="1.0" encoding="utf-8"?>\n<!-- ${comment} Generated by scripts/gen-launcher-icon.mjs: do not edit. -->\n` +
+  `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="${size}dp" android:height="${size}dp" android:viewportWidth="${vp}" android:viewportHeight="${vp}">\n`;
+const ringPath = (color, alpha = 1) =>
+  `    <path android:pathData="${ellipse(P.x, P.y, RX, RY)}" android:strokeColor="${color}"${alpha < 1 ? ` android:strokeAlpha="${alpha}"` : ""} android:strokeWidth="${f(RW)}" android:strokeLineCap="round" android:trimPathStart="${TRIM.start}" android:trimPathEnd="${TRIM.end}" android:trimPathOffset="${TRIM.offset}"/>\n`;
+const rotGroup = (inner) => `  <group android:rotation="${ROT}" android:pivotX="${f(P.x)}" android:pivotY="${f(P.y)}">\n${inner}  </group>\n`;
 
 const foreground =
-  head(108, 108, ` xmlns:aapt="http://schemas.android.com/aapt"`) +
-  `  <path android:pathData="${circle(31.5, 34, 1.4)}" android:fillColor="${B}" android:fillAlpha="0.55"/>\n` +
-  `  <path android:pathData="${circle(79, 72, 1.1)}" android:fillColor="${A}" android:fillAlpha="0.6"/>\n` +
-  rot(`    <path android:pathData="${ellipse(RX, RY)}" android:strokeWidth="3" android:strokeAlpha="0.75">${ringGradient}</path>\n`) +
-  `  <path android:pathData="${circle(C, C, R)}">\n    <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="44.1" android:startY="40.8" android:endX="65.55" android:endY="68.85">` +
-  `<item android:offset="0" android:color="#FFC4BAFF"/><item android:offset="0.55" android:color="#FF9B8CFF"/><item android:offset="1" android:color="#FF6F5FE8"/></gradient></aapt:attr>\n  </path>\n` +
-  rot(
-    `    <path android:pathData="${frontArc(RX, RY)}" android:strokeColor="${BG}" android:strokeWidth="6.2"/>\n` +
-      `    <path android:pathData="${frontArc(RX, RY)}" android:strokeWidth="3" android:strokeLineCap="round">${ringGradient}</path>\n`,
-  ) +
-  `  <path android:pathData="${circle(MOON.x, MOON.y, MOON.r)}" android:fillColor="${B}"/>\n</vector>\n`;
+  head(108, 108, "Orbit adaptive-icon foreground: Aurora planet, ring with one break, one star.") +
+  `  <path android:pathData="${circle(STAR_P.x, STAR_P.y, STAR_P.r)}" android:fillColor="${STAR}"/>\n` +
+  `  <path android:pathData="${circle(P.x, P.y, P.r)}" android:fillColor="${PLANET}"/>\n` +
+  `  <path android:pathData="${shade}" android:fillColor="${SHADE}" android:fillAlpha="0.12"/>\n` +
+  rotGroup(ringPath(RING)) +
+  `</vector>\n`;
 
-const mono = (ringW, gapW, indent) =>
-  rot(
-    `${indent}  <path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="${circle(C, C, R)} ${knock(gapW)}"/>\n` +
-      `${indent}  <path android:fillColor="#FFFFFFFF" android:pathData="${band(ringW, true)}"/>\n` +
-      `${indent}  <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.55" android:pathData="${band(ringW, false)}"/>\n`,
-    indent,
-  ) + `${indent}<path android:fillColor="#FFFFFFFF" android:pathData="${circle(MOON.x, MOON.y, MOON.r)}"/>\n`;
+// Front (lower) half of the ring band of half-width k, in the ring's rotated frame.
+const frontBand = (p, rx, ry, k) =>
+  `M${f(p.x - rx - k)},${f(p.y)}A${f(rx + k)},${f(ry + k)} 0 0,0 ${f(p.x + rx + k)},${f(p.y)}` +
+  `L${f(p.x + rx - k)},${f(p.y)}A${f(rx - k)},${f(ry - k)} 0 0,1 ${f(p.x - rx + k)},${f(p.y)}Z`;
+// One-colour mark: a planet with a gap cut around the ring (clipped to the planet, even-odd with the ring band),
+// then the ring. frontOnly: only the front (lower) crossing gets a gap; the back crossing merges into the planet,
+// which keeps a small glyph (status bar) readable.
+const monoMark = (p, rx, ry, rw, knock, trim, rot, frontOnly = false) => {
+  const disc = circle(p.x, p.y, p.r);
+  const band = frontOnly
+    ? `${disc} ${frontBand(p, rx, ry, knock)}`
+    : `${disc} ${ellipse(p.x, p.y, rx + knock, ry + knock)} ${ellipse(p.x, p.y, rx - knock, ry - knock)}`;
+  const ring =
+    `    <path android:pathData="${ellipse(p.x, p.y, rx, ry)}" android:strokeColor="#FFFFFFFF" android:strokeWidth="${f(rw)}" android:strokeLineCap="round"` +
+    (trim ? ` android:trimPathStart="${trim.start}" android:trimPathEnd="${trim.end}" android:trimPathOffset="${trim.offset}"` : "") +
+    `/>\n`;
+  return (
+    `  <group android:rotation="${rot}" android:pivotX="${f(p.x)}" android:pivotY="${f(p.y)}">\n` +
+    `    <group>\n      <clip-path android:pathData="${disc}"/>\n` +
+    `      <path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="${band}"/>\n    </group>\n` +
+    ring +
+    `  </group>\n`
+  );
+};
+const monochrome =
+  head(108, 108, "Orbit themed (monochrome) icon layer.") + monoMark(P, RX, RY, RW, KNOCK, TRIM, ROT) + `</vector>\n`;
 
-const monochrome = head(108, 108) + mono(1.5, 3.1, "  ") + `</vector>\n`;
-// Status bar: crop to the mark (viewport 72 = 18..90) and use a bolder ring.
-const stat = head(24, 72) + `  <group android:translateX="-18" android:translateY="-18">\n` + mono(2.4, 4.6, "    ") + `  </group>\n</vector>\n`;
+// Status-bar glyph (§7.4 "monochrome notification glyph"): ellipse rx 11 ry 4 rotated −20 + planet r 5.5 in a
+// 24 viewport, ring stroke 1.8 (1.6 is thin at 24 dp), with a gap where the ring crosses the planet. White only.
+const STAT = { x: 12, y: 12, r: 5.5 };
+const STAT_RX = 11, STAT_RY = 4, STAT_W = 1.8, STAT_KNOCK = 1.5, STAT_ROT = -20;
+const stat =
+  head(24, 24, "Orbit status-bar / notification small icon.") +
+  monoMark(STAT, STAT_RX, STAT_RY, STAT_W, STAT_KNOCK, null, STAT_ROT, true) +
+  `</vector>\n`;
 
-if (fs.existsSync(path.dirname(OUT))) {
-  fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(OUT, "ic_launcher_foreground.xml"), foreground);
-  fs.writeFileSync(path.join(OUT, "ic_launcher_monochrome.xml"), monochrome);
-  fs.writeFileSync(path.join(OUT, "ic_stat_orbit.xml"), stat);
-  console.log("launcher icon: ic_launcher_foreground, ic_launcher_monochrome, ic_stat_orbit");
+if (fs.existsSync(RES)) {
+  const dr = path.join(RES, "drawable");
+  fs.writeFileSync(path.join(dr, "ic_launcher_foreground.xml"), foreground);
+  fs.writeFileSync(path.join(dr, "ic_launcher_monochrome.xml"), monochrome);
+  fs.writeFileSync(path.join(dr, "ic_stat_orbit.xml"), stat);
+  fs.writeFileSync(
+    path.join(RES, "values/ic_launcher_background.xml"),
+    `<?xml version="1.0" encoding="utf-8"?>\n<!-- Generated by scripts/gen-launcher-icon.mjs: do not edit. -->\n<resources>\n    <!-- Adaptive-icon tile: dark navy (fixed, not the palette). -->\n    <color name="ic_launcher_background">${TILE}</color>\n</resources>\n`,
+  );
+  console.log("launcher icon: ic_launcher_foreground, ic_launcher_monochrome, ic_stat_orbit, ic_launcher_background");
 } else console.log("android/ not found: skipped the Android drawables");
 
-// ---- Web: the same mark as SVG, rasterised with sharp (ships with Next.js) ----
-const PUB = path.join(ROOT, "public");
-const svgRot = (inner) => `<g transform="rotate(${ROT} ${C} ${C})">${inner}</g>`;
+// ---- Web: the same mark as SVG ----
+const svgRing = (color) =>
+  // dash "40 9 200" on the 60 artboard, scaled with the mark
+  `<ellipse cx="${f(P.x)}" cy="${f(P.y)}" rx="${f(RX)}" ry="${f(RY)}" fill="none" stroke="${color}" stroke-width="${f(RW)}" stroke-linecap="round" stroke-dasharray="${f(40 * S)} ${f(9 * S)} ${f(200 * S)}" transform="rotate(${ROT} ${f(P.x)} ${f(P.y)})"/>`;
 const webMark =
-  `<defs>` +
-  `<linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="${C - RX}" y1="${C}" x2="${C + RX}" y2="${C}"><stop offset="0" stop-color="${B}"/><stop offset="1" stop-color="#A9F4FA"/></linearGradient>` +
-  `<linearGradient id="planet" gradientUnits="userSpaceOnUse" x1="44.1" y1="40.8" x2="65.55" y2="68.85"><stop offset="0" stop-color="#C4BAFF"/><stop offset="0.55" stop-color="${A}"/><stop offset="1" stop-color="#6F5FE8"/></linearGradient>` +
-  `</defs>` +
-  `<path d="${circle(31.5, 34, 1.4)}" fill="${B}" fill-opacity="0.55"/>` +
-  `<path d="${circle(79, 72, 1.1)}" fill="${A}" fill-opacity="0.6"/>` +
-  svgRot(`<path d="${ellipse(RX, RY)}" fill="none" stroke="url(#ring)" stroke-width="3" stroke-opacity="0.75"/>`) +
-  `<path d="${circle(C, C, R)}" fill="url(#planet)"/>` +
-  svgRot(
-    `<path d="${frontArc(RX, RY)}" fill="none" stroke="${BG}" stroke-width="6.2"/>` +
-      `<path d="${frontArc(RX, RY)}" fill="none" stroke="url(#ring)" stroke-width="3" stroke-linecap="round"/>`,
-  ) +
-  `<path d="${circle(MOON.x, MOON.y, MOON.r)}" fill="${B}"/>`;
+  `<circle cx="${f(STAR_P.x)}" cy="${f(STAR_P.y)}" r="${f(STAR_P.r)}" fill="${STAR}"/>` +
+  `<circle cx="${f(P.x)}" cy="${f(P.y)}" r="${f(P.r)}" fill="${PLANET}"/>` +
+  `<path d="${shade}" fill="${SHADE}" fill-opacity="0.12"/>` +
+  svgRing(RING);
+// Rounded tile = the §7.4 icon (rx 18 on 60): the 72 visible units of the 108 canvas.
 const webIcon = (rounded) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">` +
-  `<rect width="108" height="108"${rounded ? ' rx="24"' : ""} fill="${BG}"/>${webMark}</svg>`;
-// White silhouette for notification badges: the status-bar crop (18..90).
-const svgMono = (ringW, gapW) =>
-  svgRot(
-    `<path fill-rule="evenodd" fill="#fff" d="${circle(C, C, R)} ${knock(gapW)}"/>` +
-      `<path fill="#fff" d="${band(ringW, true)}"/>` +
-      `<path fill="#fff" fill-opacity="0.55" d="${band(ringW, false)}"/>`,
-  ) + `<path fill="#fff" d="${circle(MOON.x, MOON.y, MOON.r)}"/>`;
-const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">${svgMono(2.4, 4.6)}</svg>`;
+  rounded
+    ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><rect x="18" y="18" width="72" height="72" rx="${f(18 * S)}" fill="${TILE}"/>${webMark}</svg>`
+    : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><rect width="108" height="108" fill="${TILE}"/>${webMark}</svg>`;
+const appleIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72"><rect x="18" y="18" width="72" height="72" fill="${TILE}"/>${webMark}</svg>`;
+// White badge (status-bar glyph).
+const badge =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><clipPath id="p"><circle cx="12" cy="12" r="${STAT.r}"/></clipPath></defs>` +
+  `<g transform="rotate(${STAT_ROT} 12 12)">` +
+  `<g clip-path="url(#p)"><path fill="#fff" fill-rule="evenodd" d="${circle(12, 12, STAT.r)} ${frontBand(STAT, STAT_RX, STAT_RY, STAT_KNOCK)}"/></g>` +
+  `<ellipse cx="12" cy="12" rx="${STAT_RX}" ry="${STAT_RY}" fill="none" stroke="#fff" stroke-width="${STAT_W}"/></g></svg>`;
+
+// ---- Star-field tile (§4): 220 dp, 12 dots in #EBE6FF; indices 0, 3, 6, 9 at 0.45, the rest at 0.29 (Ruimte).
+// AMOLED dims it at runtime with setImageAlpha. Hard edge with a 0.6 dp anti-aliased rim.
+const STARS = [[18, 24, 1.2], [64, 140, 1], [102, 58, 1.5], [150, 182, 1], [190, 36, 1.2], [38, 96, 1],
+  [128, 110, 1], [206, 128, 1.5], [84, 200, 1.2], [172, 86, 1], [8, 176, 1], [116, 8, 1]];
+const starTile =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220"><defs>` +
+  STARS.map(([, , r], i) => {
+    const o = i % 3 === 0 ? 0.45 : 0.29;
+    return `<radialGradient id="s${i}"><stop offset="0" stop-color="#EBE6FF" stop-opacity="${o}"/><stop offset="${f(r / (r + 0.6))}" stop-color="#EBE6FF" stop-opacity="${o}"/><stop offset="1" stop-color="#EBE6FF" stop-opacity="0"/></radialGradient>`;
+  }).join("") +
+  `</defs>` +
+  STARS.map(([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${f(r + 0.6)}" fill="url(#s${i})"/>`).join("") +
+  `</svg>`;
 
 fs.writeFileSync(path.join(PUB, "icon.svg"), webIcon(true));
 let sharp = null;
 try {
   sharp = (await import("sharp")).default;
 } catch {
-  console.log("sharp not available: skipped the PNG icons");
+  console.log("sharp not available: skipped the PNG icons and the star tiles");
 }
 if (sharp) {
-  const png = (svg, size, file) => sharp(Buffer.from(svg), { density: 72 * (size / 108) * 4 }).resize(size, size).png().toFile(path.join(PUB, file));
-  await png(webIcon(true), 192, "icon-192.png");
-  await png(webIcon(true), 512, "icon-512.png");
-  await png(webIcon(false), 512, "icon-maskable-512.png");
-  await png(webIcon(false), 180, "icon-180.png");
-  await sharp(Buffer.from(badge), { density: 72 * (96 / 72) * 4 }).resize(96, 96).png().toFile(path.join(PUB, "badge-96.png"));
+  // Rasterise at 4× (density = dpi for a viewBox of `vb` units → size px) and scale down.
+  const png = (svg, vb, size, file) => sharp(Buffer.from(svg), { density: (72 * 4 * size) / vb }).resize(size, size).png().toFile(file);
+  await png(webIcon(true), 72, 192, path.join(PUB, "icon-192.png"));
+  await png(webIcon(true), 72, 512, path.join(PUB, "icon-512.png"));
+  await png(webIcon(false), 108, 512, path.join(PUB, "icon-maskable-512.png"));
+  await png(appleIcon, 72, 180, path.join(PUB, "icon-180.png"));
+  await png(badge, 24, 96, path.join(PUB, "badge-96.png"));
   console.log("web icons: icon.svg, icon-192/512.png, icon-maskable-512.png, icon-180.png, badge-96.png");
+  if (fs.existsSync(RES)) {
+    const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+    for (const [d, k] of Object.entries(densities)) {
+      const dir = path.join(RES, `drawable-${d}`);
+      fs.mkdirSync(dir, { recursive: true });
+      const px = Math.round(220 * k);
+      await sharp(Buffer.from(starTile), { density: 72 * k * 4 })
+        .resize(px, px)
+        .png({ compressionLevel: 9 })
+        .toFile(path.join(dir, "pl_stars.png"));
+    }
+    console.log("star tiles: drawable-{mdpi..xxxhdpi}/pl_stars.png");
+  }
 }
