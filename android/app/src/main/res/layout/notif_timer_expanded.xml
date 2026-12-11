@@ -1,52 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Live timer, expanded: progress ring (bitmap with the activity icon) · label · big count-down · status. -->
+<!-- Live timer, expanded (SPEC §8): big count-down + label next to the activity badge, then an 8 dp
+     progress bar with "Klaar om 14:35". System text appearances (light and dark shade); no glow. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingTop="4dp"
+    android:orientation="vertical"
+    android:paddingTop="2dp"
     android:paddingBottom="4dp"
     tools:ignore="UseAppTint,UselessLeaf,UseCompoundDrawables">
 
-    <ImageView
-        android:id="@+id/n_ring"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
-        android:importantForAccessibility="no"
-        android:scaleType="fitCenter" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <Chronometer
+                android:id="@+id/n_chrono"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.02"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+                android:textSize="44sp" />
+
+            <TextView
+                android:id="@+id/n_label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/n_badge"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="14dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitCenter" />
+    </LinearLayout>
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/n_label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="8dp"
+            android:layout_weight="1">
 
-        <Chronometer
-            android:id="@+id/n_chrono"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFeatureSettings="tnum"
-            android:includeFontPadding="false"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
-            android:textSize="30sp" />
+            <ImageView
+                android:id="@+id/n_prog_track"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/pill"
+                android:tint="#404BE3B0" />
+
+            <ImageView
+                android:id="@+id/n_prog_fill"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/progress_fill"
+                android:tint="@color/orbit_accent" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/n_status"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
+            android:layout_marginStart="10dp"
+            android:fontFeatureSettings="tnum"
             android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Line2" />
+            android:textAppearance="@style/TextAppearance.Compat.Notification.Line2"
+            android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>

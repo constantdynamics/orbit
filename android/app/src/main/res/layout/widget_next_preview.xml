@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget picker preview for "Wat nu?" (static sample). -->
+<!-- Widget picker preview for "Wat nu?" (static Planetarium sample, Aurora). -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -11,17 +11,16 @@
     <ImageView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:layout_margin="10dp"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_bg_fill"
-        android:tint="@color/orbit_bg" />
+        android:src="@drawable/pl_stars_tile" />
 
     <ImageView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_glow"
-        android:tint="#349B8CFF"
-        android:tintMode="src_in" />
+        android:src="@drawable/widget_border"
+        android:tint="@color/orbit_border" />
 
     <LinearLayout
         android:baselineAligned="false"
@@ -29,63 +28,75 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="16dp">
-
-        <FrameLayout
-            android:layout_width="56dp"
-            android:layout_height="56dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:src="@drawable/circle"
-                android:tint="#2E7AA2FF"
-                android:tintMode="src_in" />
-
-            <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_gravity="center"
-                android:src="@drawable/ic_ph_pen_nib"
-                android:tint="#7AA2FF" />
-        </FrameLayout>
+        android:padding="18dp">
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.08"
-                android:text="WAT NU?"
-                android:textColor="@color/orbit_accent"
-                android:textSize="11sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_ph_sparkle"
+                    android:tint="@color/orbit_accent" />
+
+                <TextView
+                    style="@style/TextAppearance.Orbit.Widget.Strong"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Wat nu?"
+                    android:textColor="@color/orbit_text2"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <TextView
-                android:layout_width="wrap_content"
+                style="@style/TextAppearance.Orbit.Widget.Strong"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-medium"
+                android:layout_marginTop="6dp"
+                android:maxLines="2"
                 android:text="Rapport afmaken"
-                android:textColor="@color/orbit_text"
                 android:textSize="17sp" />
 
-            <TextView
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Volgens je dagplan · tot 11:30"
-                android:textColor="@color/orbit_text2"
-                android:textSize="12sp" />
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="6dp"
+                    android:src="@drawable/circle"
+                    android:tint="#7AA2FF" />
+
+                <TextView
+                    style="@style/TextAppearance.Orbit.Widget.Numeral"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="45 min · Volgens je dagplan"
+                    android:textColor="@color/orbit_text2"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <FrameLayout
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:layout_marginStart="10dp">
+            android:layout_height="44dp"
+            android:layout_marginStart="12dp"
+            android:minWidth="104dp">
 
             <ImageView
                 android:layout_width="match_parent"
@@ -94,16 +105,30 @@
                 android:src="@drawable/pill"
                 android:tint="@color/orbit_accent" />
 
-            <TextView
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:fontFamily="sans-serif-medium"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Start"
-                android:textColor="@color/orbit_on_accent"
-                android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingEnd="16dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_ph_play"
+                    android:tint="@color/orbit_on_accent" />
+
+                <TextView
+                    style="@style/TextAppearance.Orbit.Widget.Strong"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="Start"
+                    android:textColor="@color/orbit_on_accent"
+                    android:textSize="15sp" />
+            </LinearLayout>
         </FrameLayout>
     </LinearLayout>
 </FrameLayout>

@@ -14,6 +14,7 @@ const ROUTE: Record<Reminder["kind"], string> = {
   morning: "/vandaag",
   winddown: "/planning",
   task: "/taken",
+  soon: "/vandaag",
 };
 
 const asset = (name: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/${name}`;

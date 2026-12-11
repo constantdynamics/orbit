@@ -72,6 +72,15 @@ public class TimelineTest {
     }
 
     @Test
+    public void dialCadenceCapsTheBoundaryAtFifteenMinutes() throws Exception {
+        JSONObject s = snapshot();
+        assertEquals(T0 + 81 * MIN + 15 * MIN, Timeline.nextBoundary(s, T0 + 81 * MIN, UTC, Timeline.DIAL_REFRESH_MS));
+        // Earlier changes still win, and the cap can never exceed MAX_REFRESH_MS.
+        assertEquals(T0 + 15 * MIN, Timeline.nextBoundary(s, T0 + 1, UTC, Timeline.DIAL_REFRESH_MS));
+        assertEquals(T0 + 81 * MIN + 30 * MIN, Timeline.nextBoundary(s, T0 + 81 * MIN, UTC, 3 * 3_600_000L));
+    }
+
+    @Test
     public void staleAfterTwelveHours() throws Exception {
         JSONObject s = snapshot();
         assertFalse(Timeline.isStale(s, T0 + 11 * 60 * MIN));

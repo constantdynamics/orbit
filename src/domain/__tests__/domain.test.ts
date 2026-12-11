@@ -206,7 +206,7 @@ describe("migrateV1", () => {
     const run = res.collections.moments["v1-a1"];
     expect(run).toMatchObject({ title: "Hardlopen", end: "19:45", categoryId: "cat-sport" });
     expect(run.prep[0]).toMatchObject({ title: "Kleding klaarleggen", offsetMin: 60, remind: true });
-    expect(res.collections.meta.settings.theme.palette).toBe("nebula");
+    expect(res.collections.meta.settings.theme.palette).toBe("aurora");
   });
   it("rejects garbage", () => {
     expect(migrateV1(null)).toBeNull();

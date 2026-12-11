@@ -1,6 +1,6 @@
 // Local-calendar date & time helpers. All DateKeys are local ("YYYY-MM-DD");
 // day arithmetic goes through UTC so DST transitions never shift a date.
-import type { DateKey, HHMM, Weekday } from "./types";
+import type { DateKey, HHMM, WeekKey, Weekday } from "./types";
 
 export const DAY_NAMES = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"] as const;
 export const DAY_SHORT = ["ma", "di", "wo", "do", "vr", "za", "zo"] as const;
@@ -167,6 +167,29 @@ export function isoWeek(k: DateKey): number {
   const [y] = parts(thursday);
   const jan4 = `${y}-01-04`;
   return Math.floor(diffDays(startOfWeek(thursday), startOfWeek(jan4)) / 7) + 1;
+}
+
+/** ISO week key "YYYY-Www" of a date (the ISO year is the year of the week's Thursday). */
+export function weekKey(k: DateKey): WeekKey {
+  const [y] = parts(addDays(startOfWeek(k), 3));
+  return `${y}-W${pad(isoWeek(k))}`;
+}
+
+export function isWeekKey(s: unknown): s is WeekKey {
+  const m = typeof s === "string" ? /^(\d{4})-W(\d{2})$/.exec(s) : null;
+  if (!m) return false;
+  const w = Number(m[2]);
+  return w >= 1 && w <= 53 && weekKey(addDays(startOfWeek(`${m[1]}-01-04`), (w - 1) * 7)) === s;
+}
+
+/** Monday of an ISO week. */
+export function weekStart(w: WeekKey): DateKey {
+  const [y, n] = w.split("-W").map(Number);
+  return addDays(startOfWeek(`${y}-01-04`), (n - 1) * 7);
+}
+
+export function addWeeks(w: WeekKey, n: number): WeekKey {
+  return weekKey(addDays(weekStart(w), n * 7));
 }
 
 export function durationLabel(min: number): string {

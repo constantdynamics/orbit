@@ -8,7 +8,7 @@ public final class Reminder {
     public static final String SNOOZE_PREFIX = "snooze:";
 
     public final String id;
-    /** prep | start | task | morning | winddown */
+    /** prep | start | task | morning | winddown | soon */
     public final String kind;
     public final long atMs;
     public final String title;
@@ -18,8 +18,14 @@ public final class Reminder {
     public final String taskId;
     public final String icon;
     public final String color;
+    /** "soon" only: when the task/appointment starts (0 = unknown). */
+    public final long startMs;
 
     public Reminder(String id, String kind, long atMs, String title, String body, String occurrenceKey, String stepId, String taskId, String icon, String color) {
+        this(id, kind, atMs, title, body, occurrenceKey, stepId, taskId, icon, color, 0L);
+    }
+
+    public Reminder(String id, String kind, long atMs, String title, String body, String occurrenceKey, String stepId, String taskId, String icon, String color, long startMs) {
         this.id = id;
         this.kind = kind == null ? "task" : kind;
         this.atMs = atMs;
@@ -30,6 +36,7 @@ public final class Reminder {
         this.taskId = taskId;
         this.icon = icon;
         this.color = color;
+        this.startMs = Math.max(0L, startMs);
     }
 
     public static Reminder fromJson(JSONObject o) {
@@ -44,7 +51,8 @@ public final class Reminder {
             Json.str(o, "stepId"),
             Json.str(o, "taskId"),
             Json.str(o, "icon"),
-            Json.str(o, "color")
+            Json.str(o, "color"),
+            Json.lng(o, "startMs", 0)
         );
     }
 
@@ -60,6 +68,7 @@ public final class Reminder {
         Json.put(o, "taskId", taskId);
         Json.put(o, "icon", icon);
         Json.put(o, "color", color);
+        if (startMs > 0) Json.put(o, "startMs", startMs);
         return o;
     }
 
@@ -81,6 +90,6 @@ public final class Reminder {
     /** "Over 10 min": the same reminder again, `minutes` from now. */
     public Reminder snoozed(long now, int minutes) {
         String sid = id.startsWith(SNOOZE_PREFIX) ? id : SNOOZE_PREFIX + id;
-        return new Reminder(sid, kind, now + minutes * 60_000L, title, body, occurrenceKey, stepId, taskId, icon, color);
+        return new Reminder(sid, kind, now + minutes * 60_000L, title, body, occurrenceKey, stepId, taskId, icon, color, startMs);
     }
 }

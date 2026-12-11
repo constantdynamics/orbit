@@ -15,6 +15,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
@@ -403,5 +404,24 @@ public class OrbitNativePlugin extends Plugin {
             v.performHapticFeedback(effect);
         });
         call.resolve();
+    }
+
+    /**
+     * Keep the screen on while a pairing code is shown (PROTOCOL §6.6): add or clear FLAG_KEEP_SCREEN_ON on the
+     * activity window, on the UI thread, then resolve (void). Without an activity there is nothing to keep on.
+     */
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Activity a = getActivity();
+        if (a == null) {
+            call.resolve();
+            return;
+        }
+        a.runOnUiThread(() -> {
+            if (on) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            call.resolve();
+        });
     }
 }

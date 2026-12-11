@@ -2,6 +2,7 @@
 // for the widget, "Wat nu?" for the next 12 hours, reminders for 48 hours and
 // the theme colours. Pure apart from the clock passed in.
 import { agendaReminders, occurrencesBetween, type Reminder } from "@/domain/agenda";
+import { minutesLabel, soonAt } from "@/domain/countdown";
 import { addDays, at, dateKey, formatLong } from "@/domain/dates";
 import { nextSteps, type NextStep } from "@/domain/next";
 import { themeTokens } from "@/domain/palette";
@@ -29,7 +30,7 @@ const taskIconOf = (t: Task, db: Collections) => {
   return l && !l.deletedAt ? l.icon : "check-circle";
 };
 
-/** Reminders for the next 48 hours: agenda prep/start, timed tasks, the morning plan and wind-down. */
+/** Reminders for the next 48 hours: agenda prep/start, "zo meteen", timed tasks, the morning plan and wind-down. */
 export function buildReminders(db: Collections, nowMs: number, occ?: ReturnType<typeof occurrencesBetween>): Reminder[] {
   const settings = db.meta.settings;
   if (!settings.notify.enabled) return [];
@@ -46,6 +47,30 @@ export function buildReminders(db: Collections, nowMs: number, occ?: ReturnType<
     const ms = at(t.due, t.dueTime);
     if (ms <= nowMs || ms > horizon) continue;
     reminders.push({ id: `task:${t.id}`, kind: "task", atMs: ms, title: t.title, body: `Gepland om ${t.dueTime}`, occurrenceKey: null, stepId: null, taskId: t.id, icon: taskIcon(t), color: null });
+  }
+  // "Zo meteen": leadMin before timed tasks and appointments with a start reminder.
+  if (settings.countdown.notify) {
+    const lead = settings.countdown.leadMin;
+    // A prep step that fires at (nearly) the same moment already says it.
+    const prepAt = reminders.filter((r) => r.kind === "prep").map((r) => ({ key: r.occurrenceKey, at: r.atMs }));
+    const soon = (startMs: number) => {
+      const ms = soonAt(startMs, nowMs, lead);
+      return ms !== null && ms <= horizon ? ms : null;
+    };
+    const body = (time: string) => `Begint over ${minutesLabel(lead)}, om ${time}`;
+    for (const o of occ) {
+      if (o.allDay || !o.remindAtStart) continue;
+      const ms = soon(o.startMs);
+      if (ms === null || prepAt.some((p) => p.key === o.key && Math.abs(p.at - ms) <= 2 * 60_000)) continue;
+      reminders.push({ id: `soon:${o.key}`, kind: "soon", atMs: ms, title: o.title, body: body(o.start), occurrenceKey: o.key, stepId: null, taskId: null, icon: o.icon, color: o.color, startMs: o.startMs });
+    }
+    for (const t of tasks) {
+      if (!isOpen(t) || !t.due || !t.dueTime || (t.due !== today && t.due !== tomorrow)) continue;
+      const start = at(t.due, t.dueTime);
+      const ms = soon(start);
+      if (ms === null) continue;
+      reminders.push({ id: `soon:task:${t.id}`, kind: "soon", atMs: ms, title: t.title, body: body(t.dueTime), occurrenceKey: null, stepId: null, taskId: t.id, icon: taskIcon(t), color: null, startMs: start });
+    }
   }
   // Morning: "je dag staat klaar".
   if (settings.morningPlan.enabled && settings.notify.morning) {
@@ -185,7 +210,7 @@ export function buildSnapshot(db: Collections, nowMs: number): NativeSnapshot {
     lists: Object.values(lists)
       .filter((l) => !l.deletedAt)
       .sort((a, b) => a.order - b.order)
-      .map((l) => ({ id: l.id, name: l.name, icon: l.icon, kind: l.kind })),
+      .map((l) => ({ id: l.id, name: l.name, icon: l.icon, color: l.color, kind: l.kind })),
     focusMinutes: settings.focusMinutes,
     notify: settings.notify,
   };

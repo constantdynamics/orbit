@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A list chip in "Snel toevoegen"; text, icon and colours are set in code. -->
+<!-- A list "planet" in "Snel toevoegen" (44 dp target): a 14 dp dot in the list colour, or the list's line icon when
+     the list has no colour, then the name. Text, dot/icon and colours are set in code. -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
-    android:layout_height="36dp"
+    android:layout_height="44dp"
     android:layout_marginEnd="8dp"
-    android:drawablePadding="6dp"
+    android:drawablePadding="8dp"
+    android:fontFamily="@font/outfit_semibold"
     android:gravity="center_vertical"
     android:maxLines="1"
-    android:paddingStart="12dp"
-    android:paddingEnd="14dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="16dp"
     android:textColor="@color/orbit_text2"
     android:textSize="14sp" />

@@ -116,6 +116,7 @@ public class ActionReceiver extends BroadcastReceiver {
             if (taskId != null) {
                 ReminderNotifier.cancel(c, intent.getStringExtra(EXTRA_TAG));
                 ReminderNotifier.cancel(c, "task:" + taskId);
+                ReminderNotifier.cancel(c, "soon:task:" + taskId);
                 ActionBus.dispatch(c, Actions.taskDone(taskId, now));
                 afterOptimistic(c);
             }

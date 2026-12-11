@@ -1,15 +1,18 @@
 // All user-facing mutations. Every write goes through store.transact so it is
 // persisted, queued for sync and (where it matters) undoable.
 import { findOccurrence, parseOccurrenceKey } from "@/domain/agenda";
-import { addDays, dateKey, fromMin, toMin, todayKey, weekdayOf } from "@/domain/dates";
+import { addDays, dateKey, fromMin, isWeekKey, toMin, todayKey, weekdayOf } from "@/domain/dates";
+import { bankBalance, canBuy, closeWeek, copyGoals, goalsOfWeek, goalTarget, isLive, weeksToClose } from "@/domain/goals";
 import { newId } from "@/domain/ids";
+import { NOTE_MAX, noteToTask, type TidySuggestion } from "@/domain/notes";
 import { parseQuickAdd, splitItems } from "@/domain/parse";
 import { proposeDayPlan, shiftItem } from "@/domain/planner";
 import { CATEGORY_IDS, SEED_TIME } from "@/domain/seed";
 import { firstDue, isOpen, nextDue, nextOrder } from "@/domain/tasks";
 import type {
-  Category, ChecklistItem, CollName, DateKey, DayPlan, DocMeta, ID, Moment, MomentException, OnceMoment,
-  PrepCheck, PrepStep, Session, Settings, SmartListId, TabId, Task, TaskList, ThemePrefs, TimerState,
+  Category, ChecklistItem, CollName, DateKey, DayPlan, DocMeta, Goal, GoalKind, ID, Moment, MomentException, Note, NoteSource,
+  OnceMoment, PrepCheck, PrepStep, Purchase, Reward, Session, Settings, SmartListId, TabId, Task, TaskList, ThemePrefs,
+  TimerState, WeekKey,
 } from "@/domain/types";
 import { store } from "./instance";
 import { occurrencesForDay } from "./selectors";
@@ -43,6 +46,35 @@ function makeTask(tx: Tx, input: NewTask): Task {
   };
   return tx.put("tasks", task);
 }
+
+function makeAppointment(tx: Tx, input: { title: string; date: DateKey; start: string; end?: string | null; notes?: string }): OnceMoment {
+  const m: OnceMoment = {
+    ...fresh(newId("mom")),
+    kind: "once",
+    date: input.date,
+    title: input.title,
+    categoryId: CATEGORY_IDS.afspraak,
+    icon: null,
+    color: null,
+    start: input.start,
+    end: input.end ?? fromMin(toMin(input.start) + 60),
+    allDay: false,
+    notes: input.notes ?? "",
+    prep: [],
+    remindAtStart: true,
+  };
+  return tx.put("moments", m);
+}
+
+const parseCtx = () => {
+  const now = new Date();
+  return { today: todayKey(now), nowMin: now.getHours() * 60 + now.getMinutes(), lists: Object.values(db().lists).filter((l) => !l.deletedAt) };
+};
+
+const intIn = (n: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(Number.isFinite(n) ? n : min)));
+
+export type NewGoal = { title: string; kind: GoalKind; target: number; points: number };
+export type SavedAs = { kind: "note" | "task" | "appointment"; title: string; due: DateKey | null };
 
 export type QuickAddContext = { listId?: ID | null; smart?: SmartListId | null; date?: DateKey | null };
 export type QuickAddResult = { kind: "task" | "moment" | "items"; count: number; title: string; due: DateKey | null };
@@ -462,9 +494,176 @@ export const actions = {
     t((tx) => tx.setTimer(timer));
   },
 
+  // ---- Notities ------------------------------------------------------------
+  addNote(text: string, source: NoteSource = "typed"): Note | null {
+    const clean = text.trim().slice(0, NOTE_MAX);
+    if (!clean) return null;
+    return t((tx) => tx.put<Note>("notes", { ...fresh(newId("note")), text: clean, source, taskId: null }), { toast: "Notitie bewaard" });
+  },
+
+  updateNote(id: ID, text: string) {
+    const clean = text.trim().slice(0, NOTE_MAX);
+    if (!clean) return;
+    t((tx) => tx.patch<Note>("notes", id, { text: clean }));
+  },
+
+  deleteNote(id: ID) {
+    t((tx) => tx.remove("notes", id), { undo: "Notitie verwijderd" });
+  },
+
+  /** "Maak taak": one tap; the note stays, linked to its task (undo removes the task again). */
+  noteToTask(id: ID): Task | null {
+    const note = db().notes[id];
+    if (!isLive(note) || typeof note.text !== "string") return null;
+    const linked = note.taskId ? db().tasks[note.taskId] : undefined;
+    if (linked && !linked.deletedAt) return linked;
+    const input = noteToTask(note.text, parseCtx());
+    if (!input) return null;
+    return t(
+      (tx) => {
+        const task = makeTask(tx, input);
+        tx.patch<Note>("notes", id, { taskId: task.id });
+        return task;
+      },
+      { undo: "Taak gemaakt" },
+    );
+  },
+
+  /** Save the (edited) tidy suggestion as a note, a task or an appointment. */
+  saveSuggestion(s: TidySuggestion, source: NoteSource): SavedAs | null {
+    const text = s.text.trim().slice(0, NOTE_MAX);
+    const title = (s.title ?? "").trim();
+    if (s.kind === "appointment" && title && s.date && s.time) {
+      t((tx) => makeAppointment(tx, { title, date: s.date!, start: s.time!, end: s.endTime, notes: text !== title ? text : "" }), { undo: "Afspraak toegevoegd" });
+      return { kind: "appointment", title, due: s.date };
+    }
+    if (s.kind === "task" && title) {
+      const task = t((tx) => makeTask(tx, { title, notes: text !== title ? text : "", due: s.date, dueTime: s.date ? s.time : null }), { undo: "Taak toegevoegd" });
+      return { kind: "task", title: task.title, due: task.due };
+    }
+    const note = actions.addNote(text, source);
+    return note ? { kind: "note", title: text.split("\n")[0], due: null } : null;
+  },
+
+  // ---- Weekdoelen ------------------------------------------------------------
+  addGoal(week: WeekKey, input: NewGoal): Goal | null {
+    const title = input.title.trim();
+    if (!title || !isWeekKey(week)) return null;
+    return t((tx) => {
+      const order = Math.max(0, ...goalsOfWeek(tx.db.goals, week).map((g) => g.order)) + 1;
+      const kind: GoalKind = input.kind === "count" ? "count" : "check";
+      return tx.put<Goal>("goals", {
+        ...fresh(newId("goal")),
+        week,
+        title,
+        kind,
+        target: kind === "check" ? 1 : intIn(input.target, 1, 99),
+        done: 0,
+        points: intIn(input.points, 0, 1000),
+        order,
+      });
+    });
+  },
+
+  updateGoal(id: ID, patch: Partial<NewGoal>) {
+    t((tx) => {
+      const g = tx.get<Goal>("goals", id);
+      if (!g) return;
+      const kind: GoalKind = (patch.kind ?? g.kind) === "count" ? "count" : "check";
+      const target = kind === "check" ? 1 : intIn(patch.target ?? g.target, 1, 99);
+      tx.put<Goal>("goals", {
+        ...g,
+        title: patch.title?.trim() || g.title,
+        kind,
+        target,
+        done: kind === "check" ? Math.min(1, g.done) : g.done,
+        points: patch.points !== undefined ? intIn(patch.points, 0, 1000) : g.points,
+      });
+    });
+  },
+
+  /** +1 / −1 on a count goal; a check goal toggles. */
+  stepGoal(id: ID, delta: 1 | -1) {
+    t((tx) => {
+      const g = tx.get<Goal>("goals", id);
+      if (!g || g.deletedAt) return;
+      const done = g.kind === "check" ? (g.done >= 1 ? 0 : 1) : Math.max(0, Math.min(99, Math.floor(g.done) + delta));
+      if (done !== g.done) tx.put<Goal>("goals", { ...g, done });
+    });
+  },
+
+  deleteGoal(id: ID) {
+    t((tx) => tx.remove("goals", id), { undo: "Doel verwijderd" });
+  },
+
+  /** "Neem vorige week over": last week's goals (titles, targets, points), progress at 0. */
+  copyLastWeek(week: WeekKey): number {
+    const todo = copyGoals(db().goals, week);
+    if (!todo.length) return 0;
+    t(
+      (tx) => {
+        let order = Math.max(0, ...goalsOfWeek(tx.db.goals, week).map((g) => g.order));
+        for (const g of todo) tx.put<Goal>("goals", { ...fresh(newId("goal")), week, ...g, target: goalTarget(g), done: 0, order: ++order });
+      },
+      { undo: todo.length === 1 ? "1 doel overgenomen" : `${todo.length} doelen overgenomen` },
+    );
+    return todo.length;
+  },
+
+  /** Close every finished week that has goals but no result yet. Never rewrites a closed week. */
+  closeWeeks(today: DateKey = todayKey()): WeekKey[] {
+    const due = weeksToClose(db().goals, db().weeks, today);
+    if (!due.length) return [];
+    return t((tx) => {
+      const nowIso = new Date().toISOString();
+      const closed: WeekKey[] = [];
+      for (const week of due) {
+        if (tx.get("weeks", week)) continue;
+        tx.put("weeks", closeWeek(goalsOfWeek(tx.db.goals, week), tx.settings().goals, week, nowIso));
+        closed.push(week);
+      }
+      return closed;
+    });
+  },
+
+  addReward(title: string, cost: number, icon: string | null = null): Reward | null {
+    const clean = title.trim();
+    if (!clean) return null;
+    return t((tx) => {
+      const order = Math.max(0, ...Object.values(tx.db.rewards).filter(isLive).map((r) => r.order)) + 1;
+      return tx.put<Reward>("rewards", { ...fresh(newId("reward")), title: clean, cost: intIn(cost, 1, 100_000), icon, order });
+    });
+  },
+
+  updateReward(id: ID, patch: { title?: string; cost?: number }) {
+    t((tx) => {
+      const r = tx.get<Reward>("rewards", id);
+      if (!r) return;
+      tx.put<Reward>("rewards", { ...r, title: patch.title?.trim() || r.title, cost: patch.cost !== undefined ? intIn(patch.cost, 1, 100_000) : r.cost });
+    });
+  },
+
+  deleteReward(id: ID) {
+    t((tx) => tx.remove("rewards", id), { undo: "Beloning verwijderd" });
+  },
+
+  /** Buy a reward from the spaarpot. Null when there are not enough points. */
+  buyReward(id: ID): Purchase | null {
+    const r = db().rewards[id];
+    if (!isLive(r)) return null;
+    if (!canBuy(bankBalance(db().weeks, db().purchases), r.cost)) return null;
+    return t((tx) => tx.put<Purchase>("purchases", { ...fresh(newId("buy")), rewardId: r.id, title: r.title, cost: r.cost }), { undo: `${r.title} gekocht` });
+  },
+
+  /** Undo a purchase: the points go back into the spaarpot. */
+  refundPurchase(id: ID) {
+    t((tx) => tx.remove("purchases", id), { undo: "Punten teruggezet" });
+  },
+
   // ---- Settings ------------------------------------------------------------
+  /** `onboarded` and `notify.enabled` are device-local: they never stamp the synced settings doc. */
   updateSettings(patch: Partial<Settings>) {
-    t((tx) => tx.setSettings(patch));
+    store.updateSettings(patch);
   },
 
   setTheme(patch: Partial<ThemePrefs>) {

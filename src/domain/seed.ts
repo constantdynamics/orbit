@@ -1,7 +1,8 @@
 // Defaults for a fresh install. Default lists/categories use FIXED ids so two
 // devices that both start fresh merge cleanly when paired (same id ⇒ one doc).
+import { DEFAULT_FREE_DAYS, normalizeFreeDayPrefs } from "./freedays";
 import { CATEGORY_COLORS, DEFAULT_PALETTE } from "./palette";
-import type { Category, Collections, ISODateTime, Settings, SettingsDoc, TaskList, TimerDoc } from "./types";
+import type { Category, Collections, CountdownPrefs, GoalPrefs, ISODateTime, Settings, SettingsDoc, TaskList, TimerDoc } from "./types";
 
 export const SCHEMA_VERSION = 2;
 
@@ -11,7 +12,8 @@ export const SEED_TIME: ISODateTime = "2000-01-01T00:00:00.000Z";
 export const defaultSettings: Settings = {
   tabs: ["vandaag", "week", "planning", "taken"],
   sidePanel: "auto",
-  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#9B8CFF", "#5DE4F0"], textScale: 1 },
+  // Own colours start as the default palette (Aurora) so switching to them changes nothing at first.
+  theme: { base: "ruimte", palette: DEFAULT_PALETTE, custom: ["#4BE3B0", "#A78BFA"], textScale: 1 },
   wake: "07:00",
   sleep: "23:00",
   morningPlan: { enabled: true, time: "07:30" },
@@ -20,8 +22,30 @@ export const defaultSettings: Settings = {
   winddown: { enabled: false, remind: false },
   notify: { enabled: false, prep: true, start: true, timer: true, morning: true },
   energy: null,
+  // Feestdagen vrij by default; school holidays off for new installs.
+  freeDays: { ...DEFAULT_FREE_DAYS, periods: [] },
+  goals: { brons: 60, zilver: 80, goud: 100, minimum: 60 },
+  countdown: { show: true, windowMin: 120, notify: true, leadMin: 10 },
+  notes: { tidy: true },
   onboarded: false,
 };
+
+/** The keyed (non-singleton) collections, in a fixed order. */
+export const DOC_COLLS = [
+  "tasks",
+  "lists",
+  "categories",
+  "moments",
+  "exceptions",
+  "prepChecks",
+  "dayPlans",
+  "sessions",
+  "notes",
+  "goals",
+  "weeks",
+  "rewards",
+  "purchases",
+] as const satisfies readonly Exclude<keyof Collections, "meta">[];
 
 const meta = (id: string) => ({ id, createdAt: SEED_TIME, updatedAt: SEED_TIME, deletedAt: null });
 
@@ -72,6 +96,11 @@ export function emptyCollections(): Collections {
     prepChecks: {},
     dayPlans: {},
     sessions: {},
+    notes: {},
+    goals: {},
+    weeks: {},
+    rewards: {},
+    purchases: {},
     meta: { settings: defaultSettingsDoc(), timer: defaultTimerDoc() },
   };
 }
@@ -88,6 +117,35 @@ export function normalizeSettings(s: Partial<Settings> | undefined): Settings {
     morningPlan: { ...d.morningPlan, ...(v.morningPlan ?? {}) },
     winddown: { ...d.winddown, ...(v.winddown ?? {}) },
     notify: { ...d.notify, ...(v.notify ?? {}) },
+    freeDays: normalizeFreeDayPrefs(v.freeDays),
+    goals: normalizeGoalPrefs(v.goals),
+    countdown: normalizeCountdownPrefs(v.countdown),
+    notes: { ...d.notes, ...(v.notes ?? {}) },
+  };
+}
+
+const pct = (n: unknown, fallback: number) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : fallback);
+const mins = (n: unknown, fallback: number, max: number) => (typeof n === "number" && Number.isFinite(n) ? Math.max(1, Math.min(max, Math.round(n))) : fallback);
+
+/** Thresholds as whole percentages with brons ≤ zilver ≤ goud (unknown fields survive). */
+export function normalizeGoalPrefs(g: Partial<GoalPrefs> | undefined): GoalPrefs {
+  const d = defaultSettings.goals;
+  const v = g && typeof g === "object" ? g : {};
+  const brons = pct(v.brons, d.brons);
+  const zilver = Math.max(brons, pct(v.zilver, d.zilver));
+  const goud = Math.max(zilver, pct(v.goud, d.goud));
+  return { ...v, brons, zilver, goud, minimum: pct(v.minimum, d.minimum) };
+}
+
+export function normalizeCountdownPrefs(c: Partial<CountdownPrefs> | undefined): CountdownPrefs {
+  const d = defaultSettings.countdown;
+  const v = c && typeof c === "object" ? c : {};
+  return {
+    ...v,
+    show: typeof v.show === "boolean" ? v.show : d.show,
+    windowMin: mins(v.windowMin, d.windowMin, 24 * 60),
+    notify: typeof v.notify === "boolean" ? v.notify : d.notify,
+    leadMin: mins(v.leadMin, d.leadMin, 24 * 60),
   };
 }
 

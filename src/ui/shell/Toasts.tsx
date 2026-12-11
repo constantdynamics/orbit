@@ -2,9 +2,13 @@
 import { useEffect } from "react";
 import { store } from "@/store/instance";
 import { useApp } from "@/store/hooks";
-import { Icon } from "@/ui/kit";
+import { cx, Icon } from "@/ui/kit";
 
-/** Undo snackbar + transient messages (one at a time, newest wins). */
+/**
+ * Undo snackbar + transient messages (one at a time, newest wins), as a floating pill
+ * above the bottom nav (raised above the timer dock when it shows).
+ * This is the page's only aria-live="polite" region: keep it that way.
+ */
 export function Toasts({ raised }: { raised: boolean }) {
   const undo = useApp((s) => s.undo);
   const toast = useApp((s) => s.toast);
@@ -21,20 +25,25 @@ export function Toasts({ raised }: { raised: boolean }) {
   }, [toast]);
 
   const showUndo = undo && (!toast || undo.at >= toast.at);
-  const bottom = raised ? "calc(var(--nav-h) + var(--safe-bottom) + 6.5rem)" : "calc(var(--nav-h) + var(--safe-bottom) + 0.75rem)";
   return (
-    <div aria-live="polite" className="fixed z-50 left-3 right-3 flex justify-center pointer-events-none md:left-auto md:right-5" style={{ bottom }}>
+    <div aria-live="polite" className="toasts" data-raised={raised ? "true" : undefined}>
       {showUndo ? (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-2xl bg-surface2 border border-line pl-4 pr-1.5 py-1.5 shadow-lg max-w-md w-full">
-          <span className="flex-1 text-sm">{undo.label}</span>
-          <button type="button" className="btn btn-ghost btn-sm text-accent" onClick={() => store.undo()}>
+        <div className="pill-float toast toast-undo">
+          <span className="flex-1 min-w-0 truncate">{undo.label}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => store.undo()}>
             Ongedaan maken
           </button>
         </div>
       ) : toast ? (
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-surface2 border border-line px-4 py-3 shadow-lg max-w-md w-full text-sm" role={toast.tone === "error" ? "alert" : undefined}>
-          <Icon name={toast.tone === "error" ? "warning-circle" : toast.tone === "success" ? "check-circle" : "info"} size={18} className={toast.tone === "error" ? "text-danger" : "text-accent"} />
-          <span className="flex-1">{toast.text}</span>
+        <div className="pill-float toast" role={toast.tone === "error" ? "alert" : undefined}>
+          <span className="bubble" aria-hidden="true">
+            <Icon
+              name={toast.tone === "error" ? "warning-circle" : toast.tone === "success" ? "check-circle" : "info"}
+              size={18}
+              className={cx(toast.tone === "error" ? "text-danger" : "text-accent")}
+            />
+          </span>
+          <span className="flex-1 min-w-0">{toast.text}</span>
         </div>
       ) : null}
     </div>

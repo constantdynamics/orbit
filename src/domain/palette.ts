@@ -16,7 +16,8 @@ export const PALETTES: PalettePreset[] = [
   { id: "rozemaan", name: "Roze maan", a: "#FF7EB6", b: "#FFB38A" },
 ];
 
-export const DEFAULT_PALETTE = "nebula";
+/** Palette for new installs (Planetarium default). Saved choices are kept. */
+export const DEFAULT_PALETTE = "aurora";
 
 /** Category colours for agenda blocks (readable on both dark bases). */
 export const CATEGORY_COLORS = {
@@ -33,44 +34,73 @@ export const SWATCHES = [
 ];
 
 export type Base = {
+  /** Page ground (under the star field). */
   bg: string;
+  /** Translucent sidebar ground (laptop); the stars shine through. rgba. */
   bg2: string;
   surface: string;
   surface2: string;
+  /** Every 1px hairline. rgba. */
   line: string;
+  /** Border of an off switch track. rgba. */
+  lineStrong: string;
+  /** Floating bottom nav (surface at .92). rgba. */
+  nav: string;
+  /** Neutral dark elevation shadow colour (never a glow). rgba. */
+  shadow: string;
+  /** Sheet / dialog backdrop. rgba. */
+  scrim: string;
+  /** Star field opacities: stars 0, 3, 6, 9 use `starHi`, the others `starLo`. */
+  starHi: number;
+  starLo: number;
   text: string;
   text2: string;
   text3: string;
 };
 
+// "Planetarium": a deep indigo night (Ruimte) or true black (AMOLED zwart). Only the
+// grounds, hairlines, shadows and star intensity differ; text colours are shared.
 export const BASES: Record<ThemePrefs["base"], Base> = {
   ruimte: {
-    bg: "#0B1020",
-    bg2: "#0F1630",
-    surface: "#141B36",
-    surface2: "#1B2445",
-    line: "#26305A",
-    text: "#EEF1FF",
-    text2: "#B4BBDA",
-    text3: "#8790B5",
+    bg: "#0E0B24",
+    bg2: "rgba(24, 20, 58, 0.55)",
+    surface: "#18143A",
+    surface2: "#221D4D",
+    line: "rgba(200, 190, 255, 0.14)",
+    lineStrong: "rgba(200, 190, 255, 0.26)",
+    nav: "rgba(24, 20, 58, 0.92)",
+    shadow: "rgba(5, 3, 18, 0.55)",
+    scrim: "rgba(4, 3, 14, 0.62)",
+    starHi: 0.45,
+    starLo: 0.29,
+    text: "#F1EFFF",
+    text2: "#B9B3DE",
+    text3: "#918AC0",
   },
   amoled: {
     bg: "#000000",
-    bg2: "#05060A",
-    surface: "#0D0F16",
-    surface2: "#151824",
-    line: "#232838",
-    text: "#F2F4FA",
-    text2: "#B3B8C9",
-    text3: "#868DA3",
+    bg2: "rgba(13, 11, 30, 0.6)",
+    surface: "#0D0B1E",
+    surface2: "#17142F",
+    line: "rgba(200, 190, 255, 0.12)",
+    lineStrong: "rgba(200, 190, 255, 0.24)",
+    nav: "rgba(13, 11, 30, 0.92)",
+    shadow: "rgba(0, 0, 0, 0.7)",
+    scrim: "rgba(0, 0, 0, 0.6)",
+    starHi: 0.26,
+    starLo: 0.17,
+    text: "#F1EFFF",
+    text2: "#B9B3DE",
+    text3: "#918AC0",
   },
 };
 
 export const ON_ACCENT = "#0A0C14";
 
 export function paletteColors(t: Pick<ThemePrefs, "palette" | "custom">): { a: string; b: string } {
-  if (t.palette === "custom") return { a: safeHex(t.custom[0], "#9B8CFF"), b: safeHex(t.custom[1], "#5DE4F0") };
-  const p = PALETTES.find((x) => x.id === t.palette) ?? PALETTES[0];
+  const fallback = PALETTES.find((x) => x.id === DEFAULT_PALETTE) ?? PALETTES[0];
+  if (t.palette === "custom") return { a: safeHex(t.custom?.[0], fallback.a), b: safeHex(t.custom?.[1], fallback.b) };
+  const p = PALETTES.find((x) => x.id === t.palette) ?? fallback;
   return { a: p.a, b: p.b };
 }
 
@@ -118,20 +148,29 @@ export function mix(a: string, b: string, t: number): string {
 
 /**
  * Own colours can be anything; keep them legible on the dark base by lifting
- * very dark picks toward white until they reach 3:1 against the surface.
+ * very dark picks toward white until they reach `min` (3:1, enough for fills and
+ * icons) against the surface.
  */
-export function legibleAccent(hex: string, surface: string): string {
+export function legibleAccent(hex: string, surface: string, min = 3): string {
   let c = hex;
-  for (let i = 0; i < 10 && contrast(c, surface) < 3; i++) c = mix(c, "#FFFFFF", 0.15);
+  for (let i = 0; i < 20 && contrast(c, surface) < min; i++) c = mix(c, "#FFFFFF", 0.15);
   return c;
 }
 
-export type ThemeTokens = Base & { accent: string; accent2: string; onAccent: string; onAccent2: string };
+export type ThemeTokens = Base & {
+  accent: string;
+  accent2: string;
+  /** Accent 1 when used as small text (links, text buttons): >= 4.5:1 on surface2. */
+  accentInk: string;
+  onAccent: string;
+  onAccent2: string;
+};
 
 export function themeTokens(t: Pick<ThemePrefs, "base" | "palette" | "custom">): ThemeTokens {
   const base = BASES[t.base] ?? BASES.ruimte;
   const { a, b } = paletteColors(t);
   const accent = legibleAccent(a, base.surface);
   const accent2 = legibleAccent(b, base.surface);
-  return { ...base, accent, accent2, onAccent: onColor(accent), onAccent2: onColor(accent2) };
+  const accentInk = legibleAccent(accent, base.surface2, 4.5);
+  return { ...base, accent, accent2, accentInk, onAccent: onColor(accent), onAccent2: onColor(accent2) };
 }

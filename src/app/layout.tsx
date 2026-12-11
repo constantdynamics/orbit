@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { THEME_BOOT_SCRIPT } from "@/ui/shell/theme";
+// Self-hosted variable fonts (OFL-1.1): Next copies the woff2 files to _next/static/media
+// and applies basePath/assetPrefix, so they load on Pages (/orbit), natively and offline.
+import "@fontsource-variable/outfit";
+import "@fontsource-variable/inter";
 import "./globals.css";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -12,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B1020",
+  themeColor: "#0E0B24",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,

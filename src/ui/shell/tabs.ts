@@ -10,12 +10,14 @@ export const TABS: Record<TabId, TabMeta> = {
   taken: { id: "taken", label: "Taken", icon: "list-checks", to: "/taken", selectable: true },
   focus: { id: "focus", label: "Focus", icon: "timer", to: "/focus", selectable: true },
   lijsten: { id: "lijsten", label: "Boodschappen", icon: "shopping-cart", to: "/lijsten", selectable: true },
+  notities: { id: "notities", label: "Notities", icon: "note", to: "/notities", selectable: true },
+  doelen: { id: "doelen", label: "Weekdoelen", icon: "target", to: "/doelen", selectable: true },
   instellingen: { id: "instellingen", label: "Instellingen", icon: "gear-six", to: "/meer", selectable: false },
   meer: { id: "meer", label: "Meer", icon: "dots-three-circle", to: "/meer", selectable: false },
 };
 
 /** Order offered in "Tabbladen" (Meer is always last and always on). */
-export const SELECTABLE_TABS: TabId[] = ["vandaag", "week", "planning", "taken", "focus", "lijsten"];
+export const SELECTABLE_TABS: TabId[] = ["vandaag", "week", "planning", "taken", "focus", "lijsten", "notities", "doelen"];
 export const MAX_TABS = 4;
 
 export function visibleTabs(tabs: TabId[]): TabMeta[] {
@@ -33,6 +35,8 @@ export function companions(current: TabId, side: TabId | "auto", columns: 1 | 2 
     taken: ["vandaag", "week"],
     planning: ["vandaag", "taken"],
     lijsten: ["vandaag", "taken"],
+    notities: ["vandaag", "taken"],
+    doelen: ["vandaag", "taken"],
   };
   return (auto[current] ?? []).slice(0, columns - 1);
 }

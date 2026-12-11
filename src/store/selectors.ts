@@ -5,8 +5,11 @@ import type { Collections, DateKey, Occurrence } from "@/domain/types";
 
 const occCache = new WeakMap<object, Map<string, Occurrence[]>>();
 
-/** Cache key object for the four collections the agenda reads. */
-const agendaKeys = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, object>>>>();
+/** Stand-in key when no free-day prefs are passed. */
+const NO_FREE_DAYS = {};
+
+/** Cache key object for the four collections the agenda reads, plus the free-day prefs. */
+const agendaKeys = new WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, WeakMap<object, object>>>>>();
 function agendaToken(src: AgendaSource): object {
   let a = agendaKeys.get(src.moments);
   if (!a) agendaKeys.set(src.moments, (a = new WeakMap()));
@@ -14,8 +17,12 @@ function agendaToken(src: AgendaSource): object {
   if (!b) a.set(src.exceptions, (b = new WeakMap()));
   let c = b.get(src.categories);
   if (!c) b.set(src.categories, (c = new WeakMap()));
-  let tok = c.get(src.prepChecks);
-  if (!tok) c.set(src.prepChecks, (tok = {}));
+  let e = c.get(src.prepChecks);
+  if (!e) c.set(src.prepChecks, (e = new WeakMap()));
+  // Free days change which routine occurrences exist, so they are part of the key.
+  const fd: object = src.meta?.settings?.freeDays ?? NO_FREE_DAYS;
+  let tok = e.get(fd);
+  if (!tok) e.set(fd, (tok = {}));
   return tok;
 }
 
@@ -50,9 +57,13 @@ export function sortedCategories(db: Collections) {
 /** Everything in the trash (tombstoned within the last 30 days), newest first. */
 export function trashItems(db: Collections) {
   const cutoff = Date.now() - 30 * 86_400_000;
-  const out: { coll: "tasks" | "moments" | "lists"; id: string; title: string; deletedAt: string }[] = [];
+  const out: { coll: "tasks" | "moments" | "lists" | "notes" | "goals" | "rewards"; id: string; title: string; deletedAt: string }[] = [];
   for (const x of Object.values(db.tasks)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "tasks", id: x.id, title: x.title, deletedAt: x.deletedAt });
   for (const x of Object.values(db.moments)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "moments", id: x.id, title: x.title, deletedAt: x.deletedAt });
   for (const x of Object.values(db.lists)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff) out.push({ coll: "lists", id: x.id, title: x.name, deletedAt: x.deletedAt });
+  const firstLine = (s: unknown) => (typeof s === "string" ? s.trim().split("\n")[0].slice(0, 80) : "");
+  for (const x of Object.values(db.notes)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.text === "string") out.push({ coll: "notes", id: x.id, title: firstLine(x.text), deletedAt: x.deletedAt });
+  for (const x of Object.values(db.goals)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.title === "string") out.push({ coll: "goals", id: x.id, title: x.title, deletedAt: x.deletedAt });
+  for (const x of Object.values(db.rewards)) if (x.deletedAt && Date.parse(x.deletedAt) > cutoff && typeof x.title === "string") out.push({ coll: "rewards", id: x.id, title: x.title, deletedAt: x.deletedAt });
   return out.sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
 }

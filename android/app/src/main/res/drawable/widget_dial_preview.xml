@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static mini day clock for widget previews and the first frame (ANDROID-MAP Appendix B, inset 6.2°,
+     demo day, now 08:12). The live widget draws the same geometry with DialRenderer. No glow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="104dp"
+    android:height="104dp"
+    android:viewportWidth="104"
+    android:viewportHeight="104">
+    <!-- track 06:00 → 24:00 (surface2) -->
+    <path
+        android:pathData="M 30.00 90.11 A 44 44 0 1 1 74.00 90.11"
+        android:strokeWidth="8"
+        android:strokeColor="#221D4D"
+        android:strokeLineCap="round" />
+    <!-- elapsed until 08:12 (a1 at 0.20) -->
+    <path
+        android:pathData="M 30.00 90.11 A 44 44 0 0 1 11.60 69.43"
+        android:strokeWidth="8"
+        android:strokeColor="#334BE3B0"
+        android:strokeLineCap="round" />
+    <!-- werk 09:00–12:30 -->
+    <path
+        android:pathData="M 8.10 54.92 A 44 44 0 0 1 19.37 22.48"
+        android:strokeWidth="8"
+        android:strokeColor="#7AA2FF"
+        android:strokeLineCap="round" />
+    <!-- afspraak 12:30–13:15 (too short for an arc: a dot) -->
+    <path
+        android:fillColor="#FFB648"
+        android:pathData="M 22.501 16.142 a 4 4 0 1 0 8 0 a 4 4 0 1 0 -8 0 Z" />
+    <!-- werk 13:15–17:00 -->
+    <path
+        android:pathData="M 34.83 11.49 A 44 44 0 0 1 72.07 12.84"
+        android:strokeWidth="8"
+        android:strokeColor="#7AA2FF"
+        android:strokeLineCap="round" />
+    <!-- sport 18:30–19:30 -->
+    <path
+        android:pathData="M 91.72 33.08 A 44 44 0 0 1 93.02 36.09"
+        android:strokeWidth="8"
+        android:strokeColor="#4BE3B0"
+        android:strokeLineCap="round" />
+    <!-- satellite at 08:12: a2 ring, a2 disc with a card edge, white core -->
+    <path
+        android:pathData="M 5.348 69.428 a 6.25 6.25 0 1 0 12.5 0 a 6.25 6.25 0 1 0 -12.5 0 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#A78BFA" />
+    <path
+        android:fillColor="#18143A"
+        android:pathData="M 6.098 69.428 a 5.5 5.5 0 1 0 11 0 a 5.5 5.5 0 1 0 -11 0 Z" />
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M 7.098 69.428 a 4.5 4.5 0 1 0 9 0 a 4.5 4.5 0 1 0 -9 0 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 9.998 69.428 a 1.6 1.6 0 1 0 3.2 0 a 1.6 1.6 0 1 0 -3.2 0 Z" />
+</vector>

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { DEFAULT_MOMENT_COLOR, NO_ICON } from "@/domain/agenda";
 import { DAY_SHORT, todayKey } from "@/domain/dates";
 import { newId } from "@/domain/ids";
 import { CATEGORY_IDS } from "@/domain/seed";
@@ -7,7 +8,7 @@ import type { DateKey, DocMeta, HHMM, Moment, OnceMoment, PrepStep, RoutineMomen
 import { actions } from "@/store/actions";
 import { useDb } from "@/store/hooks";
 import { sortedCategories } from "@/store/selectors";
-import { Button, Chip, cx, Field, Icon, IconButton, Segmented, Sheet, SwitchRow } from "@/ui/kit";
+import { Button, Chip, Field, Icon, IconButton, Planet, Segmented, Sheet, SwitchRow } from "@/ui/kit";
 import { IconPicker } from "@/ui/kit/IconPicker";
 
 export type MomentDraftSeed = { kind?: "routine" | "once"; date?: DateKey; start?: HHMM; end?: HHMM; weekdays?: Weekday[]; title?: string };
@@ -60,6 +61,9 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const cat = categoryId ? db.categories[categoryId] : null;
+  const liveCat = cat && !cat.deletedAt ? cat : null;
+  // What the block shows: its own icon, else the category icon; NO_ICON = none (a planet dot).
+  const shownIcon = icon === NO_ICON ? null : icon ?? liveCat?.icon ?? null;
   const valid = title.trim() && (kind === "once" ? !!date : weekdays.length > 0) && (allDay || (start && end && start !== end));
 
   const save = () => {
@@ -103,6 +107,7 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
       <div className="field">
         <span>Herhaling</span>
         <Segmented
+          className="w-full"
           label="Herhaling"
           value={kind}
           onChange={setKind}
@@ -116,14 +121,14 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
       {kind === "routine" ? (
         <div className="field">
           <span>Op welke dagen?</span>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Dagen">
+          <div className="me-days" role="group" aria-label="Dagen">
             {DAY_SHORT.map((d, i) => (
               <button
                 key={d}
                 type="button"
                 aria-pressed={weekdays.includes(i as Weekday)}
                 onClick={() => toggleDay(i as Weekday)}
-                className={cx("w-11 h-11 rounded-full border font-semibold capitalize", weekdays.includes(i as Weekday) ? "bg-accent text-on-accent border-transparent" : "border-line text-text2")}
+                className="me-day"
               >
                 {d}
               </button>
@@ -155,7 +160,7 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
         <div className="flex flex-wrap gap-2">
           {categories.map((c) => (
             <Chip key={c.id} active={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
-              <span className="w-2.5 h-2.5 rounded-full" style={{ background: c.color }} aria-hidden="true" />
+              <Planet color={c.color} size={10} />
               {c.name}
             </Chip>
           ))}
@@ -166,17 +171,32 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
       </div>
 
       <details>
-        <summary className="flex items-center gap-2 min-h-11 cursor-pointer text-text2">
-          <Icon name={icon ?? cat?.icon ?? "calendar-blank"} size={20} style={{ color: cat?.color }} />
-          <span className="font-medium">Icoon kiezen</span>
+        <summary className="me-summary">
+          <span className="bubble text-accent" aria-hidden="true">
+            {shownIcon ? <Icon name={shownIcon} size={20} /> : <Planet color={liveCat?.color ?? DEFAULT_MOMENT_COLOR} size={10} />}
+          </span>
+          <span className="flex-1 font-medium">{icon === NO_ICON ? "Geen icoon" : "Icoon kiezen"}</span>
+          <Icon name="caret-down" size={18} className="me-caret text-text2" />
         </summary>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            {liveCat ? (
+              <Chip active={icon === null} onClick={() => setIcon(null)}>
+                <Icon name={liveCat.icon} size={16} />
+                Icoon van {liveCat.name}
+              </Chip>
+            ) : null}
+            <Chip active={icon === NO_ICON || (icon === null && !liveCat)} onClick={() => setIcon(NO_ICON)}>
+              <Planet color={liveCat?.color ?? DEFAULT_MOMENT_COLOR} size={10} />
+              Geen icoon
+            </Chip>
+          </div>
           <IconPicker value={icon} onChange={setIcon} color={cat?.color} />
         </div>
       </details>
 
       <section aria-label="Voorbereiding" className="flex flex-col gap-2">
-        <div className="flex items-center">
+        <div className="flex items-center pl-1.5">
           <span className="label">Voorbereiding</span>
           <Button
             size="sm"
@@ -188,21 +208,30 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
             Stap
           </Button>
         </div>
-        {prep.length === 0 ? <p className="m-0 text-sm text-text3">Bijv. ‘Sportkleding klaarleggen’ een uur ervoor, met herinnering.</p> : null}
+        {prep.length === 0 ? <p className="m-0 pl-1.5 text-sm text-text3">Bijv. ‘Sportkleding klaarleggen’ een uur ervoor, met herinnering.</p> : null}
         {prep
           .slice()
           .sort((a, b) => b.offsetMin - a.offsetMin)
           .map((s) => (
-            <div key={s.id} className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-surface2">
-              <input className="input flex-1 min-w-40" style={{ background: "var(--surface)" }} value={s.title} onChange={(e) => updateStep(s.id, { title: e.target.value })} placeholder="Stap" aria-label="Stap" />
-              <select className="input w-auto" style={{ background: "var(--surface)" }} value={s.offsetMin} onChange={(e) => updateStep(s.id, { offsetMin: Number(e.target.value) })} aria-label="Wanneer">
+            <div key={s.id} className="inset me-step">
+              <input className="input flex-1 min-w-40" value={s.title} onChange={(e) => updateStep(s.id, { title: e.target.value })} placeholder="Stap" aria-label="Stap" />
+              <select className="input w-auto flex-1" value={s.offsetMin} onChange={(e) => updateStep(s.id, { offsetMin: Number(e.target.value) })} aria-label="Wanneer">
                 {PREP_OFFSETS.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
                   </option>
                 ))}
               </select>
-              <IconButton icon={s.remind ? "bell-ringing" : "bell-slash"} label={s.remind ? "Herinnering aan" : "Herinnering uit"} aria-pressed={s.remind} onClick={() => updateStep(s.id, { remind: !s.remind })} className={s.remind ? "text-accent" : undefined} />
+              <button
+                type="button"
+                className="plan-bell"
+                aria-pressed={s.remind}
+                aria-label={s.remind ? "Herinnering aan" : "Herinnering uit"}
+                title={s.remind ? "Herinnering aan" : "Herinnering uit"}
+                onClick={() => updateStep(s.id, { remind: !s.remind })}
+              >
+                <Icon name={s.remind ? "bell-ringing" : "bell-slash"} size={18} />
+              </button>
               <IconButton icon="x" label="Stap verwijderen" onClick={() => setPrep((p) => p.filter((x) => x.id !== s.id))} />
             </div>
           ))}
@@ -215,7 +244,7 @@ function Form({ moment, seed, onClose }: { moment: Moment | null; seed?: MomentD
       </Field>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={!valid}>
+        <Button type="submit" variant="primary" className="flex-1" disabled={!valid}>
           {moment ? "Bewaren" : "Toevoegen"}
         </Button>
         {moment ? (

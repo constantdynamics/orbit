@@ -5,7 +5,10 @@ import { Icon, IconButton, ProgressBar } from "@/ui/kit";
 import { routeHref } from "./router";
 import { clock, timerProgress, timerRemainingMs } from "./timer";
 
-/** Compact running-timer bar, shown everywhere except on the Focus screen. */
+/**
+ * Running-timer pill, floating 8px above the nav (phone) or bottom right (laptop).
+ * Shown everywhere except where the timer is already on screen (Focus, Vandaag).
+ */
 export function TimerDock() {
   const timer = useTimer();
   const now = useNow(1000).getTime();
@@ -14,16 +17,16 @@ export function TimerDock() {
   const left = clock(timerRemainingMs(timer, now));
   return (
     <div className="dock">
-      <div className="card flex items-center gap-3" style={{ padding: "10px 10px 10px 14px", background: "var(--surface2)" }}>
-        <a href={routeHref("/focus")} className="flex-1 min-w-0 flex items-center gap-3 no-underline text-text" aria-label={`Focus: ${timer.label}, nog ${left}. Open de timer`}>
-          <Icon name={timer.icon ?? "timer"} size={22} className="text-accent" />
+      <div className="pill-float dock-pill">
+        <a href={routeHref("/focus")} className="dock-link" aria-label={`Focus: ${timer.label}, nog ${left}. Open de timer`}>
+          <span className="bubble text-accent" aria-hidden="true">
+            <Icon name={timer.icon ?? "timer"} size={18} />
+          </span>
           <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-2">
-              <span className="display tnum text-lg font-semibold">{left}</span>
-              <span className="text-xs text-text2">{running ? "Focus" : "Gepauzeerd"}</span>
+            <span className="block truncate tnum font-medium">
+              {running ? "Focus" : "Gepauzeerd"} · {left} · {timer.label}
             </span>
-            <span className="block truncate text-sm text-text2">{timer.label}</span>
-            <ProgressBar value={timerProgress(timer, now)} className="mt-1.5" />
+            <ProgressBar value={timerProgress(timer, now)} className="dock-progress" />
           </span>
         </a>
         {running ? (

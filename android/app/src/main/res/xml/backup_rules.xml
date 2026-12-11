@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android ≤ 11 auto backup. orbit_native holds device-local runtime state (scheduled
-     alarms, fired reminders, queued actions): restoring it on another phone would make
-     reminders look scheduled when they are not. -->
+<!-- Android ≤ 11 backup. On these versions the same rules apply to the cloud backup AND to a device-to-device
+     transfer (the split in data_extraction_rules.xml is only read on Android 12+).
+     orbit_native holds device-local runtime state (scheduled alarms, fired reminders, queued actions): restoring it
+     on another phone would make reminders look scheduled when they are not.
+     The WebView's storage (app_webview/) holds the sync credentials, and an end-to-end key must never land in a
+     cloud backup (PROTOCOL §10). Android 8.0-8.1 cannot tell a cloud backup from a device transfer, so it stays out
+     of both. Known limitation: a phone moved from Android 8-11 keeps its data (the native mirror in files/ is
+     restored) but must pair again ("Apparaten koppelen"). From Android 12 on a device transfer keeps the pairing. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="orbit_native.xml" />
+    <exclude domain="root" path="app_webview/" />
 </full-backup-content>

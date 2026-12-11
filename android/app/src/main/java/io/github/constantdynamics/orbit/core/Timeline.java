@@ -52,7 +52,15 @@ public final class Timeline {
      * a today item, the snapshot's horizon and local midnight — at most MAX_REFRESH_MS ahead.
      */
     public static long nextBoundary(JSONObject snapshot, long now, TimeZone tz) {
-        long next = now + MAX_REFRESH_MS;
+        return nextBoundary(snapshot, now, tz, MAX_REFRESH_MS);
+    }
+
+    /** Dial cadence: the Vandaag widget's satellite moves 0.28°/min, so refresh at least every 15 min. */
+    public static final long DIAL_REFRESH_MS = 15 * 60_000L;
+
+    /** As {@link #nextBoundary(JSONObject, long, TimeZone)} but at most {@code maxMs} ahead. */
+    public static long nextBoundary(JSONObject snapshot, long now, TimeZone tz, long maxMs) {
+        long next = now + Math.max(60_000L, Math.min(maxMs, MAX_REFRESH_MS));
         next = Math.min(next, nextMidnight(now, tz));
         if (snapshot == null) return next;
         JSONArray tl = Json.arr(snapshot, "nextTimeline");

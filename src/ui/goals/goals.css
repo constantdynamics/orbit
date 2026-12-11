@@ -1,0 +1,57 @@
+/* Weekdoelen (Orbit 2.2). Imported by src/app/globals.css into @layer components; kit tokens only.
+   Medal colours come in through --tier (TIER_COLOR in parts.tsx); no glows (DECISIONS 2). */
+.goal-card { display: flex; flex-direction: column; gap: 14px; }
+.goal-score { display: flex; flex-direction: column; gap: 12px; }
+.goal-score-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.goal-pct { font-size: 2.5rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; color: var(--text); }
+.goal-score-line { margin: 0; font-size: 0.875rem; line-height: 1.4; color: var(--text2); }
+
+.tier-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px 0 9px; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; line-height: 1; white-space: nowrap; color: var(--text); background-color: color-mix(in oklab, var(--tier) 18%, var(--surface2)); border: 1px solid color-mix(in oklab, var(--tier) 55%, transparent); }
+.tier-badge .ic { color: var(--tier); }
+.tier-badge[data-size="lg"] { min-height: 36px; padding: 0 14px 0 10px; font-size: 0.9375rem; }
+.tier-badge[data-tier="geen"] { color: var(--text2); border-color: var(--line); background-color: var(--surface2); }
+
+.goal-bar-wrap { display: flex; flex-direction: column; gap: 8px; }
+.goal-bar { position: relative; height: 14px; border-radius: 999px; background-color: var(--surface2); }
+.goal-bar > i { position: absolute; inset: 0 auto 0 0; display: block; border-radius: inherit; background-color: var(--accent); transition: width 0.4s var(--ease); }
+.goal-bar > i:not([data-tier="geen"]) { background-color: color-mix(in oklab, var(--tier) 70%, var(--accent)); }
+.goal-bar-mark { position: absolute; top: -3px; width: 4px; height: 20px; margin-left: -2px; border-radius: 2px; background-color: var(--tier); outline: 2px solid var(--surface); }
+.goal-bar-mark:not([data-reached]) { background-color: color-mix(in oklab, var(--tier) 45%, var(--surface2)); }
+.goal-bar-min { position: absolute; top: -5px; bottom: -5px; width: 0; margin-left: -1px; border-left: 2px dashed var(--text2); }
+.goal-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.75rem; line-height: 1.3; color: var(--text2); }
+.goal-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.goal-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 999px; }
+.goal-legend i.goal-legend-min { width: 0; height: 12px; border-radius: 0; border-left: 2px dashed var(--text2); }
+
+.goal-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.goal-row { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 4px 0; }
+.goal-row + .goal-row { border-top: 1px solid var(--line); }
+.goal-open { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; min-height: 44px; justify-content: center; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.goal-title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.goal-row[data-done] .goal-title { color: var(--text2); }
+.goal-meta { font-size: 0.8125rem; line-height: 1.3; color: var(--text2); }
+.goal-progress { height: 6px; margin-top: 3px; max-width: 220px; }
+.goal-count { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 999px; background-color: var(--surface2); font-weight: 700; color: var(--accent); }
+.goal-row[data-done] .goal-count { background-color: var(--accent); color: var(--on-accent); }
+.goal-steps { display: flex; align-items: center; gap: 4px; flex: none; }
+.goal-balance { font-size: 1rem; font-weight: 700; color: var(--accent); }
+.goal-balance[data-negative] { color: var(--danger); }
+.goal-bought { display: flex; flex-direction: column; margin: 0; padding: 0 0 0 6px; list-style: none; }
+.goal-bought > li { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.875rem; }
+.goal-history { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.goal-history > li { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.goal-history-week { min-width: 4.75rem; font-weight: 600; font-size: 0.875rem; }
+.goal-history [data-zero] { color: var(--text3); font-weight: 500; }
+
+.goal-stepper-field { display: flex; flex-direction: column; gap: 6px; }
+.goal-stepper-label { font-size: 0.8125rem; font-weight: 500; color: var(--text2); padding-left: 6px; }
+.goal-stepper { display: flex; align-items: center; gap: 8px; }
+.goal-stepper-input { width: 6rem; text-align: center; padding: 0 0.5rem; -moz-appearance: textfield; }
+.goal-stepper-input::-webkit-outer-spin-button, .goal-stepper-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.week-closed { display: flex; flex-direction: column; gap: 14px; }
+.week-closed-score { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.week-closed-bank { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 14px; border-radius: var(--r-inset, 18px); background-color: var(--surface2); }
+.week-closed-bank .ic { color: var(--accent); }
+.week-closed-goals { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.week-closed-goals > li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
